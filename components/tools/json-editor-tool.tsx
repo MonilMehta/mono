@@ -82,7 +82,7 @@ export default function JsonEditorTool() {
         <div className={`grid ${showTree ? 'lg:grid-cols-2' : ''}`}>
           <div className="flex min-w-0 flex-col">
             <div className="flex items-center justify-between border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><label htmlFor="json-editor">Source</label>{!text && <button className="normal-case tracking-normal text-primary" onClick={() => setText(SAMPLE)}>Try a sample</button>}</div>
-            <div className="relative min-h-[440px] h-[65dvh] flex-1 resize-y overflow-hidden bg-card">
+            <div className="relative h-[calc(100dvh-260px)] min-h-[440px] resize-y overflow-hidden bg-card">
               {highlight && <Highlight theme={isDark ? themes.vsDark : themes.vsLight} code={text + '\n'} language="json">
                 {({ tokens, getLineProps, getTokenProps }) => <pre ref={highlightRef} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre p-5 font-mono text-sm leading-6" style={{ tabSize: 2 }}>
                   {tokens.map((line, index) => <div key={index} {...getLineProps({ line })}>{line.map((token, tokenIndex) => <span key={tokenIndex} {...getTokenProps({ token })} />)}</div>)}
@@ -109,7 +109,7 @@ export default function JsonEditorTool() {
           </div>
           {showTree && <div className="min-w-0 border-t border-border lg:border-l lg:border-t-0">
             <div className="border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live tree</div>
-            <div className="max-h-[65dvh] min-h-[440px] overflow-auto p-5 font-mono text-sm leading-7">
+            <div className="max-h-[calc(100dvh-260px)] min-h-[440px] overflow-auto p-5 font-mono text-sm leading-7">
               {!text.trim() ? <p className="font-sans text-sm text-muted-foreground">Your JSON will appear here as you type.</p> : pending ? <p className="font-sans text-sm text-muted-foreground">Checking JSON…</p> : !result?.ok ? <p className="font-sans text-sm text-muted-foreground">Fix the JSON to see its tree.</p> : text.length > PREVIEW_LIMIT ? <p className="font-sans text-sm text-muted-foreground">Tree preview is paused for large documents. You can still edit, format, copy, and download.</p> : <JsonViewer data={result.data} />}
             </div>
           </div>}
