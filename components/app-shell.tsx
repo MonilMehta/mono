@@ -13,6 +13,7 @@ import { HomeDashboard } from '@/components/home-dashboard';
 
 const TOOL_COMPONENTS: Record<ToolId, ComponentType> = {
   json: dynamic(() => import('@/components/tools/json-tool')),
+  'json-editor': dynamic(() => import('@/components/tools/json-editor-tool')),
   markdown: dynamic(() => import('@/components/tools/markdown-tool')),
   base64: dynamic(() => import('@/components/tools/base64-tool')),
   url: dynamic(() => import('@/components/tools/url-tool')),
@@ -34,7 +35,7 @@ const TOOL_COMPONENTS: Record<ToolId, ComponentType> = {
 };
 
 const NAV_GROUPS: { label: string; ids: ToolId[] }[] = [
-  { label: 'Everyday', ids: ['json', 'markdown', 'curl', 'image'] },
+  { label: 'Everyday', ids: ['json', 'json-editor', 'markdown', 'curl', 'image'] },
   { label: 'Build & share', ids: ['typegen', 'mock-api', 'transfer', 'csv'] },
   { label: 'Design', ids: ['svg', 'color', 'blurhash', 'app-asset', 'deeplink'] },
   { label: 'Utilities', ids: ['base64', 'timestamp', 'url', 'diff', 'regex', 'log'] },

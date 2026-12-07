@@ -524,6 +524,12 @@ export default function JsonTool() {
                 className="flex-1 resize-none bg-card p-6 font-mono text-[14px] leading-8 placeholder:text-muted-foreground/55 focus:outline-none"
               />
 
+              {requiresManualValidation && (
+                <div role="alert" className="border-t border-amber-500/30 bg-amber-500/10 px-5 py-3 text-sm text-foreground">
+                  <strong>Large response loaded.</strong> Automatic validation is paused for inputs over 5 million characters. Select Validate below to inspect it; tree and search will be unavailable in large payload mode.
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-5 border-t border-border bg-card px-5 py-4">
                 <div className="flex items-center gap-2 min-w-0">
                   {parseError && <AlertCircle size={16} className="text-destructive shrink-0" />}

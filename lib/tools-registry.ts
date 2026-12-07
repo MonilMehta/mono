@@ -19,10 +19,12 @@ import {
   Server,
   ArrowLeftRight,
   FileText,
+  FileJson,
 } from 'lucide-react';
 
 export type ToolId =
   | 'json'
+  | 'json-editor'
   | 'markdown'
   | 'base64'
   | 'url'
@@ -53,6 +55,7 @@ export interface ToolDef {
 
 export const TOOLS: ToolDef[] = [
   { id: 'json', label: 'JSON', description: 'Format, validate & explore', category: 'data', icon: Braces, keywords: ['format', 'validate', 'tree', 'api'] },
+  { id: 'json-editor', label: 'JSON Editor', description: 'Edit, validate & format JSON', category: 'data', icon: FileJson, keywords: ['json', 'edit', 'write', 'format'] },
   { id: 'markdown', label: 'Markdown', description: 'Write, preview & read beautifully', category: 'data', icon: FileText, keywords: ['md', 'editor', 'viewer', 'notes', 'readme', 'write', 'preview'] },
   { id: 'diff', label: 'Diff', description: 'Compare two texts', category: 'data', icon: GitCompare, keywords: ['compare', 'changes'] },
   { id: 'csv', label: 'CSV', description: 'CSV ↔ JSON ↔ Markdown', category: 'data', icon: Table2, keywords: ['tsv', 'table', 'spreadsheet', 'markdown'] },
