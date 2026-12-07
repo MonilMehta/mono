@@ -222,7 +222,7 @@ function AppShellInner() {
       {/* Main */}
       <div className={`flex-1 min-w-0 flex flex-col ${isHome ? 'min-h-0' : 'min-h-dvh'}`}>
         <main className={isHome ? 'home-main' : 'tool-workspace mx-auto flex-1 w-full max-w-[1500px] px-4 pb-6 pt-16 sm:px-7 sm:py-8 lg:px-9 lg:py-7'}>
-          {!isHome && !['json', 'markdown', 'curl', 'mock-api', 'transfer'].includes(current.id) && (
+          {!isHome && !['json', 'json-editor', 'markdown', 'curl', 'mock-api', 'transfer'].includes(current.id) && (
             <header className="tool-heading">
               <h1>{current.label}</h1>
               <p>{current.description}</p>
