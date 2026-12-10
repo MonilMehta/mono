@@ -80,12 +80,12 @@ export default function MockApiTool() {
 
   return (
     <div className="mx-auto w-full max-w-[1280px]">
-      <header className="mb-7">
-        <h2 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">Mock API</h2>
+      <header className="workspace-masthead"><div>
+        <h1 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">Mock API</h1>
         <p className="mt-1 text-[16px] text-foreground/78">
           Configure JSON responses for a shareable mock endpoint.
         </p>
-      </header>
+      </div></header>
 
       <section className="surface-panel overflow-hidden rounded-[4px] bg-card">
         <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:p-5">

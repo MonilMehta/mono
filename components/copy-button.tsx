@@ -1,10 +1,10 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { Copy, Check } from 'lucide-react';
+import { Copy, Check, CircleAlert } from 'lucide-react';
 
 interface CopyButtonProps {
-  text: string;
+  text: string | (() => string);
   className?: string;
   size?: number;
   title?: string;
@@ -13,24 +13,29 @@ interface CopyButtonProps {
 }
 
 export function CopyButton({ text, className = '', size = 16, title = 'Copy', label, icon }: CopyButtonProps) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'copied' | 'error'>('idle');
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(typeof text === 'function' ? text() : text);
+      setStatus('copied');
+    } catch {
+      setStatus('error');
+    }
+    setTimeout(() => setStatus('idle'), 1800);
+  }
+  const feedback = status === 'copied' ? 'Copied' : 'Clipboard unavailable';
 
   return (
     <button
       type="button"
       onClick={handleCopy}
       className={`p-2 rounded-lg hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground ${className}`}
-      title={title}
+      title={status === 'idle' ? title : feedback}
     >
-      {copied ? <Check size={size} className={label ? '' : 'text-accent'} /> : icon ?? <Copy size={size} />}
-      {label && <span>{copied ? 'Copied' : label}</span>}
+      {status === 'error' ? <CircleAlert size={size} /> : status === 'copied' ? <Check size={size} className={label ? '' : 'text-accent'} /> : icon ?? <Copy size={size} />}
+      {label && <span>{status === 'idle' ? label : feedback}</span>}
+      {!label && status !== 'idle' && <span role="status" className="sr-only">{feedback}</span>}
     </button>
   );
 }

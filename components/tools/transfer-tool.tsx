@@ -118,10 +118,10 @@ export default function TransferTool() {
 
   return (
     <div className="mx-auto w-full max-w-[1120px]">
-      <header className="mb-7">
-        <h2 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">Transfer</h2>
+      <header className="workspace-masthead"><div>
+        <h1 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">Transfer</h1>
         <p className="mt-1 text-[16px] text-foreground/78">Send text or a file with a one-time code.</p>
-      </header>
+      </div></header>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="surface-panel flex min-h-[430px] flex-col overflow-hidden rounded-[4px] bg-card">

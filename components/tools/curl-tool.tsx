@@ -1,5 +1,7 @@
 'use client';
 
+import type { ToolProps } from '@/lib/paste-routing';
+
 import { useMemo, useRef, useState } from 'react';
 import { Activity, Code2, LoaderCircle, Play, Square, Terminal } from 'lucide-react';
 import { CodeHighlight } from '@/components/code-highlight';
@@ -51,8 +53,8 @@ function convertCurl(parsed: ParsedCurl, target: Target) {
   }
 }
 
-export default function CurlTool() {
-  const [input, setInput] = useState('');
+export default function CurlTool({ initial }: ToolProps) {
+  const [input, setInput] = useState(initial?.text ?? '');
   const [mode, setMode] = useState<Mode>('convert');
   const [target, setTarget] = useState<Target>('fetch');
   const [sending, setSending] = useState(false);
@@ -133,9 +135,9 @@ export default function CurlTool() {
 
   return (
     <div className="w-full">
-      <header className="mb-7 flex flex-wrap items-end justify-between gap-5">
+      <header className="workspace-masthead">
         <div>
-          <h2 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">cURL</h2>
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">cURL</h1>
           <p className="mt-1 text-[16px] text-foreground/78">Convert commands or run API requests directly in your browser.</p>
         </div>
         <div className="flex gap-1 rounded-[4px] border border-border bg-card p-1">

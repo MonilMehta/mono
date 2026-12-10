@@ -14,7 +14,7 @@
 
 ## Why mono
 
-- **19 tools, one place** — format JSON, edit Markdown, decode JWTs, convert CSV, transfer files and text, generate types and mock endpoints, inspect diagnostics, build deep links, and more
+- **22 tools, one place** — format JSON, edit Markdown, decode JWTs, convert CSV, transfer files and text, generate types and mock endpoints, inspect diagnostics, build deep links, and more
 - **Keyboard-first** — jump anywhere with `⌘K`, cycle tools with `⌘]` / `⌘[`, collapse the sidebar with `⌘B`
 - **Private by design** — no accounts; processing stays client-side except when you explicitly use Transfer
 - **Built for real payloads** — debounced parsing, paginated tree views, and drag-and-drop for large JSON and images
@@ -26,7 +26,7 @@ yarn install
 yarn dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). JSON loads by default.
+Open [http://localhost:3000](http://localhost:3000). Open [Pasteboard](http://localhost:3000/?tool=paste) to paste text or drop a file into a matching tool, or open [My tasks](http://localhost:3000/?tool=tasks) directly.
 
 ```bash
 yarn build    # production build

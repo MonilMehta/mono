@@ -18,7 +18,10 @@ import {
   Braces,
   ListTree,
   Minimize2,
+  Table2,
 } from 'lucide-react';
+import type { ToolProps } from '@/lib/paste-routing';
+import { JsonRecords, recordSets } from './json-records';
 import JsonViewer, { type ExpandMode } from '@/components/json-viewer';
 import { CodeHighlight } from '@/components/code-highlight';
 import {
@@ -42,20 +45,26 @@ import {
 const LARGE_PAYLOAD_CHARS = 1_000_000;
 const LARGE_PAYLOAD_KEYS = 5_000;
 const MANUAL_VALIDATION_CHARS = 5_000_000;
+const SAMPLE_JSON = JSON.stringify({
+  edition: 'The Sunday Paper',
+  articles: [{ title: 'The last ferry', pages: [2, 3] }, { title: 'At the bookstall', pages: [4] }],
+  availableOffline: true,
+});
 const JSON_VIEWS = [
   { id: 'tree', label: 'Tree', description: 'Explore', icon: ListTree },
   { id: 'formatted', label: 'Formatted', description: 'Readable', icon: Braces },
+  { id: 'table', label: 'Table', description: 'Records', icon: Table2 },
   { id: 'minified', label: 'Minified', description: 'Compact', icon: Minimize2 },
 ] as const;
 
-export default function JsonTool() {
-  const [input, setInput] = useState('');
+export default function JsonTool({ initial, openTool }: ToolProps) {
+  const [input, setInput] = useState(initial?.text ?? '');
   const [output, setOutput] = useState('');
   const [showOutput, setShowOutput] = useState(false);
   const [parseError, setParseError] = useState<ParseError | null>(null);
   const [copied, setCopied] = useState(false);
   const [stats, setStats] = useState<JsonStats | null>(null);
-  const [activeTab, setActiveTab] = useState<'formatted' | 'minified' | 'tree'>('tree');
+  const [activeTab, setActiveTab] = useState<'formatted' | 'minified' | 'tree' | 'table'>('tree');
   const [parsedData, setParsedData] = useState<unknown>(null);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -164,7 +173,7 @@ export default function JsonTool() {
     }
   };
 
-  const loadFileContent = (text: string) => {
+  const loadFileContent = useCallback((text: string) => {
     cancelScheduledValidation();
     skipDebounceRef.current = true;
     setInput(text);
@@ -180,7 +189,9 @@ export default function JsonTool() {
     }
     validateJSON(text);
     if (text.trim()) setShowOutput(true);
-  };
+  }, [cancelScheduledValidation, validateJSON]);
+
+  useEffect(() => { if (initial?.text !== undefined) loadFileContent(initial.text); }, [initial, loadFileContent]);
 
   const handleFile = (file: File) => {
     const reader = new FileReader();
@@ -318,25 +329,13 @@ export default function JsonTool() {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (document.querySelector('[role=dialog]')) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
         if (requiresManualValidation) {
           const isValid = validateJSON(input);
           if (isValid) setShowOutput(true);
         } else if (stats && !parseError) setShowOutput(true);
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        setInput('');
-        setRepairFailed(false);
-        setParseError(null);
-        setStats(null);
-        setParsedData(null);
-        setOutput('');
-        setShowOutput(false);
-        setSearchInput('');
-        setSearchQuery('');
-        textareaRef.current?.focus();
       }
       if ((e.metaKey || e.ctrlKey) && e.key === 'f' && showOutput) {
         e.preventDefault();
@@ -393,7 +392,10 @@ export default function JsonTool() {
     }
   };
 
+  const sets = useMemo(() => isLargePayload ? [] : recordSets(parsedData), [parsedData, isLargePayload]);
+  useEffect(() => { if (activeTab === 'table' && !sets.length) setActiveTab('tree'); }, [activeTab, sets]);
   const getOutputContent = () => {
+    if (activeTab === 'table' && sets.length) return <JsonRecords sets={sets} />;
     if (activeTab === 'tree' && canRenderTree) {
       return (
         <JsonViewer
@@ -444,19 +446,18 @@ export default function JsonTool() {
         }}
       />
 
-      <div className="mb-7 flex items-start justify-between gap-5">
+      <div className="workspace-masthead">
         <div>
-          <h2 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">JSON input</h2>
-          <p className="mt-1 text-[16px] text-foreground/78">Paste a payload, drop a file, or upload JSON to format and inspect it.</p>
+          <h1 className="text-3xl font-semibold leading-tight tracking-[-0.045em] text-foreground sm:text-4xl">JSON formatter</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">Paste JSON or drop a file to inspect its values and paths.</p>
         </div>
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          className="gum-button hidden h-12 items-center gap-2 px-5 text-[15px] font-semibold sm:inline-flex"
-          title="Upload JSON file"
-        >
-          <Upload size={18} />
-          Upload
-        </button>
+        <div className="flex flex-wrap gap-2">
+        <button className="json-action" onClick={() => openTool?.('json-editor', { text: input, name: initial?.name })}>Open in editor ↗</button>
+        {showOutput && (
+          <button onClick={() => fileInputRef.current?.click()} className="gum-button inline-flex min-h-11 items-center gap-2 px-4 text-sm font-medium" title="Upload JSON file">
+            <Upload size={16} /> Upload JSON
+          </button>
+        )}</div>
       </div>
 
       <AnimatePresence mode="wait">
@@ -470,7 +471,7 @@ export default function JsonTool() {
             className="flex flex-col"
           >
             <div
-              className={`surface-panel relative flex h-full min-h-80 flex-col overflow-hidden rounded-[4px] transition-colors duration-200 lg:min-h-[640px] ${
+              className={`surface-panel relative flex h-full min-h-80 flex-col overflow-hidden rounded-[4px] transition-colors duration-200 lg:min-h-[clamp(24rem,55vh,38rem)] ${
                 isDragging ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : ''
               }`}
               onDragOver={(e) => {
@@ -506,7 +507,22 @@ export default function JsonTool() {
                 )}
               </AnimatePresence>
 
+              <div className="flex min-h-14 items-center justify-between gap-2 border-b border-border bg-secondary/45 px-4 py-1 sm:px-5">
+                <label htmlFor="json-source" className="inline-flex items-center gap-2 font-mono text-xs font-medium text-foreground">
+                  <Braces size={15} aria-hidden="true" /> Source JSON
+                </label>
+                {!input.trim() && (
+                  <button
+                    type="button"
+                    className="gum-button inline-flex min-h-11 items-center px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
+                    onClick={() => loadFileContent(SAMPLE_JSON)}
+                  >
+                    Try a sample
+                  </button>
+                )}
+              </div>
               <textarea
+                id="json-source"
                 ref={textareaRef}
                 value={input}
                 onChange={(e) => handleInputChange(e.target.value)}
@@ -520,8 +536,8 @@ export default function JsonTool() {
                     }
                   }, 0);
                 }}
-                placeholder={`Paste JSON or drop a .json file...\n\n{\n  "name": "John",\n  "age": 30\n}`}
-                className="flex-1 resize-none bg-card p-6 font-mono text-[14px] leading-8 placeholder:text-muted-foreground/55 focus:outline-none"
+                placeholder={'{\n  "edition": "The Sunday Paper",\n  "availableOffline": true\n}'}
+                className="flex-1 resize-none bg-card p-5 font-mono text-sm leading-7 placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-[-3px] sm:p-6"
               />
 
               {requiresManualValidation && (
@@ -530,14 +546,15 @@ export default function JsonTool() {
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-5 border-t border-border bg-card px-5 py-4">
+              <div className="flex items-center justify-between gap-2 border-t border-border bg-card px-3 py-2 sm:px-5">
                 <div className="flex items-center gap-2 min-w-0">
                   {parseError && <AlertCircle size={16} className="text-destructive shrink-0" />}
                   {isValidating && !parseError && (
                     <span className="w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
                   )}
                   <span
-                    className={`text-sm font-medium truncate ${
+                    role="status"
+                    className={`text-sm font-medium break-words ${
                       parseError ? 'text-destructive' : stats ? 'text-accent' : 'text-muted-foreground'
                     }`}
                   >
@@ -549,17 +566,17 @@ export default function JsonTool() {
                         ? stats.isLarge
                           ? `Valid large payload · ${formatBytes(stats.size)} source`
                           : `Valid · ${stats.lines} lines · ${formatBytes(stats.size)}`
-                        : 'Paste JSON or upload a file...'}
+                        : input.trim() ? 'Checking JSON…' : 'Processed on this device'}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-2.5 rounded-xl hover:bg-secondary transition-all active:scale-95 text-muted-foreground hover:text-foreground"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-foreground hover:bg-secondary focus-visible:outline-2"
                     title="Upload JSON file"
                   >
-                    <Upload size={16} />
+                    <Upload size={16} aria-hidden="true" /> Upload
                   </button>
                   {input && stats && !parseError && (
                     <>
@@ -593,7 +610,7 @@ export default function JsonTool() {
                         cancelScheduledValidation();
                       }}
                       className="p-2.5 rounded-xl hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground"
-                      title="Clear all (⌘K)"
+                      title="Clear all"
                     >
                       <X size={16} />
                     </button>
@@ -655,9 +672,9 @@ export default function JsonTool() {
             className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
           >
             {!parseError && (
-              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-                <div className="flex w-fit shrink-0 items-center gap-1 overflow-x-auto rounded-2xl border border-border/40 bg-card p-1.5 shadow-sm no-scrollbar">
-                  {JSON_VIEWS.filter((view) => !isLargePayload || view.id === 'formatted').map((view) => {
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex w-fit max-w-full shrink-0 items-center gap-1 overflow-x-auto rounded-2xl border border-border/40 bg-card p-1.5 shadow-sm no-scrollbar">
+                  {JSON_VIEWS.filter(view => (!isLargePayload || view.id === 'formatted') && (view.id !== 'table' || sets.length > 0)).map((view) => {
                     const Icon = view.icon;
                     return (
                     <button
@@ -679,9 +696,9 @@ export default function JsonTool() {
                   })}
                 </div>
                 
-                <div className="flex items-center gap-2 w-full xl:w-auto">
-                  {!isLargePayload && (
-                    <div className="relative group flex-1 xl:w-[260px]">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {!isLargePayload && activeTab !== 'table' && (
+                    <div className="relative group min-w-[150px] flex-1">
                     <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary transition-colors" />
                     <input
                       id="json-search"
@@ -808,7 +825,7 @@ export default function JsonTool() {
                         cancelScheduledValidation();
                       }}
                       className="p-2.5 rounded-xl hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all active:scale-95 hidden sm:block"
-                      title="Clear & Edit (⌘K)"
+                      title="Clear JSON"
                     >
                       <X size={14} />
                     </button>

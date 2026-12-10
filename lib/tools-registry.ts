@@ -1,6 +1,9 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Braces,
+  Library,
+  Fingerprint,
+  Scaling,
   Binary,
   Link,
   Clock,
@@ -23,6 +26,9 @@ import {
 } from 'lucide-react';
 
 export type ToolId =
+  | 'library'
+  | 'checksum'
+  | 'clamp'
   | 'json'
   | 'json-editor'
   | 'markdown'
@@ -63,7 +69,9 @@ export const TOOLS: ToolDef[] = [
   { id: 'mock-api', label: 'Mock API', description: 'Shareable GET, POST & PATCH endpoints', category: 'data', icon: Server, keywords: ['http', 'endpoint', 'response', 'server'] },
   { id: 'transfer', label: 'Transfer', description: 'Send text & files with a code', category: 'data', icon: ArrowLeftRight, keywords: ['share', 'file', 'text', 'code', 'send', 'receive'] },
   { id: 'curl', label: 'cURL', description: 'cURL → fetch, Axios, RN', category: 'data', icon: Terminal, keywords: ['http', 'axios', 'fetch', 'python', 'undici'] },
-  { id: 'image', label: 'Image', description: 'Inspect, compress & convert', category: 'media', icon: ImageIcon, keywords: ['png', 'jpg', 'webp', 'compress', 'resize'] },
+  { id: 'image', label: 'Image converter', description: 'Resize, trace and export images', category: 'media', icon: ImageIcon, keywords: ['png', 'jpeg', 'jpg', 'webp', 'svg', 'ico', 'pdf', 'bitmap', 'bmp', 'data url', 'css', 'compress', 'resize', 'palette'] },
+  { id: 'checksum', label: 'File checksum', description: 'Hash files and verify their integrity', category: 'debug', icon: Fingerprint, keywords: ['digest', 'hash', 'sha256', 'sha384', 'sha512', 'sri'] },
+  { id: 'clamp', label: 'Fluid type', description: 'Build a responsive CSS clamp()', category: 'design', icon: Scaling, keywords: ['font', 'size', 'typography', 'viewport', 'css', 'clamp'] },
   { id: 'svg', label: 'SVG', description: 'Preview, minify & export', category: 'media', icon: PenTool, keywords: ['vector', 'icon', 'jsx', 'react-native'] },
   { id: 'blurhash', label: 'BlurHash', description: 'Generate image hashes', category: 'mobile', icon: Hash, keywords: ['thumbhash', 'placeholder', 'react-native', 'expo-image'] },
   { id: 'app-asset', label: 'App Assets', description: 'Generate icons & splash', category: 'mobile', icon: Layers, keywords: ['expo', 'react-native', 'icon', 'splash'] },
@@ -74,6 +82,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'color', label: 'Color', description: 'Hex, RGB & HSL', category: 'design', icon: Palette, keywords: ['hex', 'rgb', 'hsl', 'picker'] },
   { id: 'regex', label: 'Regex', description: 'Test patterns live', category: 'debug', icon: Regex, keywords: ['pattern', 'match'] },
   { id: 'log', label: 'Logs & Traces', description: 'Inspect logs and stack traces', category: 'debug', icon: ScrollText, keywords: ['logger', 'error', 'stack', 'trace', 'sourcemap', 'node_modules', 'json'] },
+  { id: 'library', label: 'Pasteboard', description: 'Paste text or drop a file to find its tool', category: 'data', icon: Library, keywords: ['all', 'tools', 'browse', 'library', 'paste', 'clipboard'] },
 ];
 
 export const TOOL_CATEGORIES: { id: ToolDef['category']; label: string }[] = [

@@ -1,5 +1,7 @@
 'use client';
 
+import type { ToolProps } from '@/lib/paste-routing';
+
 import {
   Children,
   isValidElement,
@@ -100,9 +102,9 @@ const markdownComponents: Components = {
   },
 };
 
-export default function MarkdownTool() {
-  const [draft, setDraft] = useState<Draft>(WELCOME);
-  const [preview, setPreview] = useState(WELCOME.text);
+export default function MarkdownTool({ initial }: ToolProps) {
+  const [draft, setDraft] = useState<Draft>(() => initial?.text !== undefined ? { name: initial.name ?? 'pasted.md', text: initial.text } : WELCOME);
+  const [preview, setPreview] = useState(draft.text);
   const [view, setView] = useState<View>('split');
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [headings, setHeadings] = useState<Heading[]>([]);
@@ -136,6 +138,7 @@ export default function MarkdownTool() {
   );
 
   useEffect(() => {
+    if (initial?.text !== undefined) return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw !== null) {
@@ -170,7 +173,7 @@ export default function MarkdownTool() {
       window.removeEventListener('pagehide', flush);
       flush();
     };
-  }, [saveDraft]);
+  }, [saveDraft, initial]);
 
   useEffect(() => {
     if (loaded) {
@@ -266,13 +269,10 @@ export default function MarkdownTool() {
 
   return (
     <div className="w-full space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="workspace-masthead">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            <span className="h-1.5 w-1.5 bg-primary" /> A place for your words
-          </div>
-          <h2 className="text-[30px] font-bold leading-tight tracking-[-0.045em]">Markdown</h2>
-          <p className="mt-1 text-sm text-muted-foreground">From rough notes to a good read.</p>
+          <h1 className="text-[30px] font-bold leading-tight tracking-[-0.045em]">Markdown</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Write Markdown and preview the rendered document.</p>
         </div>
         <div className="flex items-center gap-2">
           <button className={styles.openButton} onClick={() => fileRef.current?.click()}>
@@ -466,7 +466,7 @@ export default function MarkdownTool() {
             ) : (
               <span className="h-1.5 w-1.5 rounded-full bg-primary" />
             )}
-            {saveStatus === 'error'
+            {initial?.text !== undefined ? 'Temporary document · download to keep' : saveStatus === 'error'
               ? 'Local save unavailable — download to keep your work'
               : saveStatus === 'saved'
                 ? 'Saved on this device'

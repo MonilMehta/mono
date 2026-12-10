@@ -1,5 +1,7 @@
 'use client';
 
+import type { ToolProps } from '@/lib/paste-routing';
+
 import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, AlertCircle, X, Check, Copy, Code2, MonitorPlay, FileJson, Smartphone, Link } from 'lucide-react';
@@ -70,9 +72,9 @@ function svgToReactNative(svg: string, componentName: string): string {
 
 type TabMode = 'minify' | 'jsx' | 'rn' | 'uri';
 
-export default function SvgTool() {
-  const [input, setInput] = useState('');
-  const [showOutput, setShowOutput] = useState(false);
+export default function SvgTool({ initial }: ToolProps) {
+  const [input, setInput] = useState(initial?.text ?? '');
+  const [showOutput, setShowOutput] = useState(Boolean(initial?.text));
   const [isDragging, setIsDragging] = useState(false);
   const [tab, setTab] = useState<TabMode>('minify');
   const [copied, setCopied] = useState(false);
@@ -351,10 +353,7 @@ export default function SvgTool() {
                     <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider bg-background/80 px-2 py-1 rounded-md">Live Preview</span>
                   </div>
                   {isValidSvg ? (
-                    <div
-                      className="w-full h-full flex items-center justify-center [&_svg]:max-w-full [&_svg]:max-h-full text-foreground"
-                      dangerouslySetInnerHTML={{ __html: minified || input }}
-                    />
+                    <img src={toDataUri(minified || input)} alt="SVG preview" className="h-full w-full object-contain" />
                   ) : (
                     <p className="text-xs text-muted-foreground">Invalid SVG</p>
                   )}

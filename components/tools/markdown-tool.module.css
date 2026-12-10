@@ -7,6 +7,7 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
+  color: var(--foreground);
   font-size: 13px;
   font-weight: 600;
 }

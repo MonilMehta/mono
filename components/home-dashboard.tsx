@@ -95,8 +95,7 @@ function openDatabase() {
   });
 }
 
-async function readArtifacts(): Promise<ArtifactRecord[]> {
-  const database = await openDatabase();
+function readArtifacts(database: IDBDatabase): Promise<ArtifactRecord[]> {
   return new Promise((resolve, reject) => {
     const request = database.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
     request.onsuccess = () => resolve(request.result as ArtifactRecord[]);
@@ -104,14 +103,14 @@ async function readArtifacts(): Promise<ArtifactRecord[]> {
   });
 }
 
-async function saveArtifactChanges(artifacts: ArtifactRecord[]) {
-  const database = await openDatabase();
-  await new Promise<void>((resolve, reject) => {
+function saveArtifactChanges(database: IDBDatabase, artifacts: ArtifactRecord[]) {
+  return new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
     artifacts.forEach((artifact) => store.put(artifact));
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = transaction.onerror = () => reject(transaction.error);
+    transaction.commit?.();
   });
 }
 
@@ -269,11 +268,13 @@ export function HomeDashboard() {
   const previewTransform = useMotionTemplate`translate3d(${previewX}px, ${previewY}px, 0)`;
   const artifactsRef = useRef<Artifact[]>([]);
   const imageUrlsRef = useRef<string[]>([]);
-  const saveQueueRef = useRef(Promise.resolve());
+  const databaseRef = useRef<IDBDatabase | null>(null);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
-    const channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SYNC_CHANNEL_NAME) : null;
+    let disposed = false;
     const pendingRemoteRecords: ArtifactRecord[] = [];
     let isLoaded = false;
     syncChannelRef.current = channel;
@@ -290,7 +291,7 @@ export function HomeDashboard() {
       });
     };
 
-    channel.onmessage = (event: MessageEvent<ArtifactRecord[]>) => {
+    if (channel) channel.onmessage = (event: MessageEvent<ArtifactRecord[]>) => {
       if (!Array.isArray(event.data)) return;
       if (!isLoaded) {
         pendingRemoteRecords.push(...event.data);
@@ -299,16 +300,30 @@ export function HomeDashboard() {
       applyRecords(event.data);
     };
 
-    readArtifacts()
-      .then((records) => {
-        isLoaded = true;
-        applyRecords(mergeRecords(records, pendingRemoteRecords));
-        setIsReady(true);
-      })
-      .catch(() => undefined);
+    openDatabase().then(async (database) => {
+      if (disposed) { database.close(); return; }
+      databaseRef.current = database;
+      const records = await readArtifacts(database);
+      if (disposed) return;
+      isLoaded = true;
+      applyRecords(mergeRecords(records, pendingRemoteRecords));
+      setIsReady(true);
+    }).catch(() => {
+      if (disposed) return;
+      databaseRef.current?.close();
+      databaseRef.current = null;
+      isLoaded = true;
+      applyRecords(pendingRemoteRecords);
+      setStorageUnavailable(true);
+      setIsReady(true);
+    });
 
     return () => {
-      channel.close();
+      disposed = true;
+      channel?.close();
+      syncChannelRef.current = null;
+      databaseRef.current?.close();
+      databaseRef.current = null;
       imageUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     };
   }, []);
@@ -332,10 +347,13 @@ export function HomeDashboard() {
     artifactsRef.current = next;
     setArtifacts(next);
     const records = changed.map(({ imageUrl: _imageUrl, ...artifact }) => artifact);
-    saveQueueRef.current = saveQueueRef.current
-      .then(() => saveArtifactChanges(records))
-      .then(() => syncChannelRef.current?.postMessage(records))
-      .catch(() => undefined);
+    const database = databaseRef.current;
+    if (database) {
+      // Queue the IndexedDB transaction during the action so a reload cannot interrupt opening it.
+      void saveArtifactChanges(database, records)
+        .then(() => syncChannelRef.current?.postMessage(records))
+        .catch(() => setStorageUnavailable(true));
+    }
   }
 
   useEffect(() => {
@@ -709,7 +727,11 @@ export function HomeDashboard() {
   return (
     <section className="task-workspace">
       <header className="task-header">
-        <div><h1>My tasks</h1><p>{activeArtifacts.length} open · a place to put things in order</p></div>
+        <div>
+          <h1>My tasks</h1>
+          {isReady && <p>{activeArtifacts.length ? `${activeArtifacts.length} open` : 'No open tasks'}</p>}
+          {storageUnavailable && <p role="status">Changes are available in this tab only.</p>}
+        </div>
         <div className="task-header-actions">
           <button onClick={() => setGithubOpen((open) => !open)} className="task-control" aria-label="Open GitHub inbox"><GitPullRequest size={15} /><span>{githubConnectedUsername ? `@${githubConnectedUsername}` : 'GitHub inbox'}</span></button>
           <label className="task-search"><Search size={15} /><input aria-label="Search tasks" placeholder="Search tasks…" value={cardQuery} onChange={(event) => setCardQuery(event.target.value)} /></label>

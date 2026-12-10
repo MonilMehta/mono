@@ -1,15 +1,15 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { EditorState, Compartment } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view';
+import { EditorView, keymap, highlightActiveLine, highlightActiveLineGutter, lineNumbers, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { defaultHighlightStyle, foldGutter, foldKeymap, syntaxHighlighting } from '@codemirror/language';
+import { search, searchKeymap } from '@codemirror/search';
 import { json } from '@codemirror/lang-json';
 
-export default function JsonCodeEditor({ value, onChange, isDark }: { value: string; onChange: (value: string) => void; isDark: boolean }) {
+export default function JsonCodeEditor({ value, onChange, isDark, editor }: { value: string; onChange: (value: string) => void; isDark: boolean; editor: RefObject<EditorView | null> }) {
   const container = useRef<HTMLDivElement>(null);
-  const editor = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   const theme = useRef(new Compartment());
   onChangeRef.current = onChange;
@@ -21,8 +21,8 @@ export default function JsonCodeEditor({ value, onChange, isDark }: { value: str
       state: EditorState.create({
         doc: value,
         extensions: [
-          lineNumbers(), foldGutter(), history(), json(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-          keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
+          search({ top: true }), highlightActiveLine(), highlightActiveLineGutter(), lineNumbers(), foldGutter(), history(), json(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+          keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
           placeholder('Paste JSON here, or open a file…'),
           EditorView.contentAttributes.of({ 'aria-label': 'Source JSON', spellcheck: 'false' }),
           EditorView.updateListener.of((update) => {
@@ -34,7 +34,7 @@ export default function JsonCodeEditor({ value, onChange, isDark }: { value: str
             '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--font-mono), monospace', lineHeight: '24px' },
             '.cm-content': { padding: '20px 0', caretColor: 'var(--foreground)' },
             '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--muted-foreground)', border: 'none' },
-            '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'transparent' },
+            '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--secondary) 48%, transparent)' },
             '&.cm-focused': { outline: 'none' },
             '.cm-foldPlaceholder': { color: 'var(--foreground)', backgroundColor: 'var(--secondary)', border: 'none' },
           }),

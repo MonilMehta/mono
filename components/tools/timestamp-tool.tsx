@@ -1,5 +1,7 @@
 'use client';
 
+import type { ToolProps } from '@/lib/paste-routing';
+
 import { useEffect, useState } from 'react';
 import { ToolCard, ToolBar } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
@@ -20,9 +22,10 @@ function formatRelative(date: Date): string {
   return 'now';
 }
 
-export default function TimestampTool() {
-  const [unixInput, setUnixInput] = useState('');
-  const [isoInput, setIsoInput] = useState('');
+export default function TimestampTool({ initial }: ToolProps) {
+  const seed = initial?.text?.trim() ?? '';
+  const [unixInput, setUnixInput] = useState(/^\d+$/.test(seed) ? seed : '');
+  const [isoInput, setIsoInput] = useState(seed.includes('T') ? seed : '');
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {

@@ -1,5 +1,7 @@
 'use client';
 
+import type { ToolProps } from '@/lib/paste-routing';
+
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
@@ -19,7 +21,7 @@ const levelColor: Record<LogLevel, string> = {
   other: 'text-foreground/80',
 };
 
-export default function LogTool() {
+export default function LogTool({ initial }: ToolProps) {
   const [tab, setTab] = useState<WorkspaceTab>('logs');
   const searchParams = useSearchParams();
   const requestedTool = searchParams.get('tool');
@@ -34,13 +36,13 @@ export default function LogTool() {
         <ToolChip active={tab === 'logs'} onClick={() => setTab('logs')}>Logs</ToolChip>
         <ToolChip active={tab === 'stack'} onClick={() => setTab('stack')}>Stack Trace</ToolChip>
       </div>
-      {tab === 'logs' ? <LogsPanel /> : <StackPanel />}
+      {tab === 'logs' ? <LogsPanel initial={initial} /> : <StackPanel />}
     </div>
   );
 }
 
-function LogsPanel() {
-  const [input, setInput] = useState('');
+function LogsPanel({ initial }: ToolProps) {
+  const [input, setInput] = useState(initial?.text ?? '');
   const [filter, setFilter] = useState<LogLevel | 'all'>('all');
   const [showGroups, setShowGroups] = useState(false);
   const entries = useMemo(() => (input.trim() ? parseLogs(input) : []), [input]);

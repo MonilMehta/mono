@@ -1,5 +1,7 @@
 'use client';
 
+import type { ToolProps } from '@/lib/paste-routing';
+
 import { useMemo, useState } from 'react';
 import { Table2 } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
@@ -15,8 +17,8 @@ import {
 
 type Mode = 'csv-to-json' | 'json-to-csv' | 'json-to-md';
 
-export default function CsvTool() {
-  const [input, setInput] = useState('');
+export default function CsvTool({ initial }: ToolProps) {
+  const [input, setInput] = useState(initial?.text ?? '');
   const [mode, setMode] = useState<Mode>('csv-to-json');
   const [delimiter, setDelimiter] = useState<Delimiter | 'auto'>('auto');
 

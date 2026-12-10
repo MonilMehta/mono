@@ -2,21 +2,27 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, CornerDownLeft, ArrowUp, ArrowDown, Moon, Sun } from 'lucide-react';
+import { Search, CornerDownLeft, ArrowUp, ArrowDown, Moon, Sun, Home } from 'lucide-react';
 import { TOOLS, TOOL_CATEGORIES, type ToolDef, type ToolId } from '@/lib/tools-registry';
 import { fuzzyScore } from '@/lib/fuzzy';
 import { HighlightedText } from '@/components/highlighted-text';
 
+type Destination = Omit<ToolDef, 'id'> & { id: ToolId | 'tasks' };
+const destinations: Destination[] = [
+  { id: 'tasks', label: 'My tasks', description: 'Open your task board', category: 'data', icon: Home, keywords: ['todo', 'notes', 'board'] },
+  ...TOOLS,
+];
+
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
-  onSelect: (id: ToolId) => void;
+  onSelect: (id: Destination['id']) => void;
   onToggleTheme: () => void;
   isDark: boolean;
 }
 
 interface RankedTool {
-  tool: ToolDef;
+  tool: Destination;
   score: number;
 }
 
@@ -30,15 +36,20 @@ export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark 
     if (open) {
       setQuery('');
       setActiveIndex(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
+      const trigger = document.activeElement;
+      const frame = requestAnimationFrame(() => inputRef.current?.focus());
+      return () => {
+        cancelAnimationFrame(frame);
+        if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+      };
     }
   }, [open]);
 
   const results = useMemo<RankedTool[]>(() => {
     if (!query.trim()) {
-      return TOOLS.map((tool) => ({ tool, score: 0 }));
+      return destinations.map((tool) => ({ tool, score: 0 }));
     }
-    const ranked = TOOLS.map((tool) => {
+    const ranked = destinations.map((tool) => {
       const haystacks = [tool.label, tool.description, ...(tool.keywords ?? [])];
       const scores = haystacks.map((h) => fuzzyScore(query, h)).filter((s): s is number => s !== null);
       return { tool, score: scores.length ? Math.max(...scores) : -Infinity };
@@ -48,9 +59,11 @@ export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark 
 
   const grouped = useMemo(() => {
     if (query.trim()) return null;
-    return TOOL_CATEGORIES
-      .map((cat) => ({ cat, tools: results.filter((r) => r.tool.category === cat.id) }))
-      .filter((g) => g.tools.length > 0);
+    const workspace = results.filter(({ tool }) => tool.id === 'library' || tool.id === 'tasks');
+    return [
+      { cat: { id: 'workspace', label: 'Workspace' }, tools: workspace },
+      ...TOOL_CATEGORIES.map(cat => ({ cat, tools: results.filter(r => !workspace.includes(r) && r.tool.category === cat.id) })),
+    ].filter(group => group.tools.length > 0);
   }, [query, results]);
 
   const flatList = grouped ? grouped.flatMap((g) => g.tools) : results;
@@ -68,7 +81,13 @@ export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark 
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Tab') {
+        const targets = inputRef.current?.closest('[role=dialog]')?.querySelectorAll<HTMLElement>('input, button');
+        if (!targets?.length) return;
+        const first = targets[0], last = targets[targets.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      } else if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
       } else if (e.key === 'ArrowDown') {
@@ -77,7 +96,7 @@ export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark 
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setActiveIndex((i) => (i - 1 + Math.max(flatList.length, 1)) % Math.max(flatList.length, 1));
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'Enter' && document.activeElement === inputRef.current) {
         e.preventDefault();
         const item = flatList[activeIndex];
         if (item) {
@@ -205,7 +224,7 @@ function ResultRow({
   onHover,
   onSelect,
 }: {
-  tool: ToolDef;
+  tool: Destination;
   index: number;
   active: boolean;
   query: string;

@@ -1,5 +1,7 @@
 'use client';
 
+import type { ToolProps } from '@/lib/paste-routing';
+
 import { useMemo, useState } from 'react';
 import { Link } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
@@ -7,9 +9,9 @@ import { CopyButton } from '@/components/copy-button';
 
 type Mode = 'encode' | 'decode' | 'parse';
 
-export default function UrlTool() {
-  const [input, setInput] = useState('');
-  const [mode, setMode] = useState<Mode>('decode');
+export default function UrlTool({ initial }: ToolProps) {
+  const [input, setInput] = useState(initial?.text ?? '');
+  const [mode, setMode] = useState<Mode>(initial?.text ? 'parse' : 'decode');
 
   const { output, error, parsed } = useMemo(() => {
     if (!input.trim()) return { output: '', error: '', parsed: null };

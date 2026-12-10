@@ -1,5 +1,7 @@
 'use client';
 
+import type { ToolProps } from '@/lib/paste-routing';
+
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AlertCircle, Binary, KeyRound, RefreshCw } from 'lucide-react';
@@ -16,16 +18,16 @@ const TABS: { id: WorkspaceTab; label: string }[] = [
   { id: 'uuid', label: 'UUID' },
 ];
 
-export default function Base64Tool() {
+export default function Base64Tool({ initial }: ToolProps) {
   const [tab, setTab] = useState<WorkspaceTab>('base64');
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tool');
 
   useEffect(() => {
     if (requestedTab === 'jwt' || requestedTab === 'uuid' || requestedTab === 'base64') {
-      setTab(requestedTab);
+      setTab(initial?.text ? 'jwt' : requestedTab);
     }
-  }, [requestedTab]);
+  }, [requestedTab, initial]);
 
   return (
     <div className="w-full space-y-4">
@@ -36,7 +38,7 @@ export default function Base64Tool() {
           </ToolChip>
         ))}
       </div>
-      {tab === 'base64' ? <Base64Panel /> : tab === 'jwt' ? <JwtPanel /> : <UuidPanel />}
+      {tab === 'base64' ? <Base64Panel /> : tab === 'jwt' ? <JwtPanel initial={initial} /> : <UuidPanel />}
     </div>
   );
 }
@@ -118,8 +120,8 @@ function parseJwt(token: string) {
   }
 }
 
-function JwtPanel() {
-  const [input, setInput] = useState('');
+function JwtPanel({ initial }: ToolProps) {
+  const [input, setInput] = useState(initial?.text ?? '');
   const result = useMemo(() => (input.trim() ? parseJwt(input) : null), [input]);
   const expiry = result && 'payload' in result && result.payload && typeof result.payload === 'object'
     ? formatExpiry((result.payload as Record<string, unknown>).exp)
