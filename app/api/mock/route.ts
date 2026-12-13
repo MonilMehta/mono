@@ -1,4 +1,4 @@
-import { decodeMockConfig, encodeMockConfig, MOCK_TTL_SECONDS, type MockConfig } from '@/lib/mock-api';
+import { MOCK_TTL_SECONDS, validateMockConfig } from '@/lib/mock-api';
 import { createStoredMock, enforceMockRateLimit } from '@/lib/mock-api-store';
 
 export const runtime = 'nodejs';
@@ -6,7 +6,7 @@ export const runtime = 'nodejs';
 export async function POST(request: Request) {
   try {
     await enforceMockRateLimit(request);
-    const config = decodeMockConfig(encodeMockConfig(await request.json() as MockConfig));
+    const config = validateMockConfig(await request.json().catch(() => null));
     return Response.json({ id: await createStoredMock(config), expiresInHours: MOCK_TTL_SECONDS / 3_600 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not create endpoint.';

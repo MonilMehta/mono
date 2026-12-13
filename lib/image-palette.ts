@@ -3,44 +3,37 @@ export function extractColors(img: HTMLImageElement): string[] {
   const ctx = canvas.getContext('2d');
   if (!ctx) return [];
 
-  // Scale down for faster processing
   const sampleSize = 50;
   canvas.width = sampleSize;
   canvas.height = sampleSize;
+  // Sample real source pixels. Interpolation creates new colors along edges.
+  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0, sampleSize, sampleSize);
 
   const data = ctx.getImageData(0, 0, sampleSize, sampleSize).data;
-  const colorCounts: Record<string, number> = {};
+  const groups = new Map<string, { hex: string; count: number }>();
 
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] === 0) continue;
-    const r = Math.floor(data[i] / 24) * 24;
-    const g = Math.floor(data[i + 1] / 24) * 24;
-    const b = Math.floor(data[i + 2] / 24) * 24;
-    const hex = rgbToHex(r, g, b);
-    colorCounts[hex] = (colorCounts[hex] || 0) + 1;
+    // Group nearby shades for ranking without rounding the copied color.
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const key = [r, g, b].map(channel => Math.floor(channel / 24)).join();
+    const group = groups.get(key);
+    if (group) group.count++;
+    else groups.set(key, { hex: rgbToHex(r, g, b), count: 1 });
   }
 
-  const sorted = Object.entries(colorCounts).sort((a, b) => b[1] - a[1]);
+  const sorted = [...groups.values()].sort((a, b) => b.count - a.count);
   const result: string[] = [];
 
-  for (const [hex] of sorted) {
+  for (const { hex } of sorted) {
     if (result.length >= 6) break;
-    let tooClose = false;
-    for (const rHex of result) {
-      if (colorDistance(hex, rHex) < 40) {
-        tooClose = true;
-        break;
-      }
-    }
-    if (!tooClose) result.push(hex);
+    if (result.every(other => colorDistance(hex, other) >= 40)) result.push(hex);
   }
 
-  // Pad if we need to
-  let i = 0;
-  while (result.length < 6 && i < sorted.length) {
-    if (!result.includes(sorted[i][0])) result.push(sorted[i][0]);
-    i++;
+  for (const { hex } of sorted) {
+    if (result.length >= 6) break;
+    if (!result.includes(hex)) result.push(hex);
   }
   return result;
 }

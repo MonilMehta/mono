@@ -1,38 +1,44 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar } from '@/components/tool-card';
 import { HighlightedText } from '@/components/highlighted-text';
+import type { RegexResult } from '@/lib/regex-matches';
 
 export default function RegexTool() {
   const [pattern, setPattern] = useState('');
   const [flags, setFlags] = useState('g');
   const [testStr, setTestStr] = useState('');
-  const [error, setError] = useState('');
+  const [result, setResult] = useState<RegexResult>();
+  const { matches, error, truncated } = result ?? { matches: [] };
 
-  const { matches, regex } = useMemo(() => {
-    if (!pattern) return { matches: [], regex: null };
-    try {
-      const re = new RegExp(pattern, flags);
-      setError('');
-      if (!testStr) return { matches: [], regex: re };
-      const found: { match: string; index: number }[] = [];
-      if (flags.includes('g')) {
-        let m;
-        while ((m = re.exec(testStr)) !== null) {
-          found.push({ match: m[0], index: m.index });
-          if (m[0].length === 0) re.lastIndex++;
-        }
-      } else {
-        const m = re.exec(testStr);
-        if (m) found.push({ match: m[0], index: m.index });
-      }
-      return { matches: found, regex: re };
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Invalid regex');
-      return { matches: [], regex: null };
+  useEffect(() => {
+    setResult(undefined);
+    if (!pattern) return;
+    // A slow pattern must not block typing or navigation.
+    let worker: Worker | undefined;
+    let timeout: number;
+    function stop() {
+      worker?.terminate();
+      window.clearTimeout(timeout);
     }
+    function finish(next: RegexResult) {
+      stop();
+      setResult(next);
+    }
+    const start = window.setTimeout(() => {
+      try {
+        worker = new Worker(new URL('../../lib/regex.worker.ts', import.meta.url));
+        worker.onmessage = event => finish(event.data);
+        worker.onerror = () => finish({ matches: [], error: 'Could not run this pattern.' });
+        timeout = window.setTimeout(() => finish({ matches: [], error: 'Matching took too long. Simplify the pattern or shorten the text.' }), 2000);
+        worker.postMessage({ pattern, flags, text: testStr });
+      } catch {
+        finish({ matches: [], error: 'Could not start the regex worker.' });
+      }
+    }, 120);
+    return () => { window.clearTimeout(start); stop(); };
   }, [pattern, flags, testStr]);
 
   const highlighted = useMemo(() => {
@@ -57,14 +63,15 @@ export default function RegexTool() {
       <ToolCard className="p-4">
         <div className="flex flex-wrap gap-4 items-end">
           <div className="flex-1 min-w-[200px]">
-            <label className="text-xs text-muted-foreground">Pattern</label>
+            <label htmlFor="regex-pattern" className="text-xs text-muted-foreground">Pattern</label>
             <div className="flex items-center gap-1 mt-1">
               <span className="text-muted-foreground font-mono">/</span>
               <input
+                id="regex-pattern"
                 value={pattern}
                 onChange={(e) => setPattern(e.target.value)}
                 placeholder="[a-z]+@\w+\.\w+"
-                className="flex-1 px-3 py-2 rounded-lg bg-secondary font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                className="min-w-0 flex-1 px-3 py-2 rounded-lg bg-secondary font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary"
               />
               <span className="text-muted-foreground font-mono">/{flags}</span>
             </div>
@@ -75,6 +82,7 @@ export default function RegexTool() {
               {FLAG_OPTIONS.map((f) => (
                 <button
                   key={f}
+                  aria-pressed={flags.includes(f)}
                   onClick={() => setFlags((prev) => prev.includes(f) ? prev.replace(f, '') : prev + f)}
                   className={`w-8 h-8 rounded-lg text-xs font-mono font-medium ${
                     flags.includes(f) ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
@@ -87,7 +95,7 @@ export default function RegexTool() {
           </div>
         </div>
         {error && (
-          <p className="text-xs text-destructive mt-2 flex items-center gap-1">
+          <p role="alert" className="text-xs text-destructive mt-2 flex items-center gap-1 break-all">
             <AlertCircle size={12} /> {error}
           </p>
         )}
@@ -107,7 +115,7 @@ export default function RegexTool() {
         <ToolCard minHeight="min-h-[300px]">
           <ToolBar>
             <span className="text-xs text-muted-foreground">
-              {matches.length} match{matches.length !== 1 ? 'es' : ''}
+              {pattern && !result ? 'Matching…' : truncated ? 'Showing the first 1,000 matches' : `${matches.length} match${matches.length !== 1 ? 'es' : ''}`}
             </span>
           </ToolBar>
           <div className="p-6 text-sm font-mono whitespace-pre-wrap break-words overflow-auto flex-1">

@@ -2,18 +2,20 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, CornerDownLeft, ArrowUp, ArrowDown, Moon, Sun, Home } from 'lucide-react';
+import { Search, CornerDownLeft, ArrowUp, ArrowDown, Moon, Sun, ListChecks, GitPullRequest, X } from 'lucide-react';
 import { TOOLS, TOOL_CATEGORIES, type ToolDef, type ToolId } from '@/lib/tools-registry';
 import { fuzzyScore } from '@/lib/fuzzy';
 import { HighlightedText } from '@/components/highlighted-text';
 
-type Destination = Omit<ToolDef, 'id'> & { id: ToolId | 'tasks' };
+type Destination = Omit<ToolDef, 'id'> & { id: ToolId | 'tasks' | 'github' };
 const destinations: Destination[] = [
-  { id: 'tasks', label: 'My tasks', description: 'Open your task board', category: 'data', icon: Home, keywords: ['todo', 'notes', 'board'] },
+  { id: 'tasks', label: 'My tasks', description: 'Open your task board', category: 'data', icon: ListChecks, keywords: ['todo', 'notes', 'board'] },
+  { id: 'github', label: 'GitHub inbox', description: 'Pin pull requests and issues to My tasks', category: 'data', icon: GitPullRequest, keywords: ['reviews', 'pr', 'pull request', 'git', 'inbox'] },
   ...TOOLS,
 ];
 
 interface CommandPaletteProps {
+  pinned: ToolId[];
   open: boolean;
   onClose: () => void;
   onSelect: (id: Destination['id']) => void;
@@ -26,7 +28,7 @@ interface RankedTool {
   score: number;
 }
 
-export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark }: CommandPaletteProps) {
+export function CommandPalette({ pinned, open, onClose, onSelect, onToggleTheme, isDark }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -59,12 +61,16 @@ export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark 
 
   const grouped = useMemo(() => {
     if (query.trim()) return null;
-    const workspace = results.filter(({ tool }) => tool.id === 'library' || tool.id === 'tasks');
+    const workspace = results.filter(({ tool }) => tool.id === 'library' || tool.id === 'tasks' || tool.id === 'github');
+    // A shortcut needs its own keyboard index as well as its normal category row.
+    const shortcuts = pinned.flatMap(id => results.filter(r => r.tool.id === id).map(r => ({ ...r })));
+    const rest = results.filter(item => !workspace.includes(item));
     return [
       { cat: { id: 'workspace', label: 'Workspace' }, tools: workspace },
-      ...TOOL_CATEGORIES.map(cat => ({ cat, tools: results.filter(r => !workspace.includes(r) && r.tool.category === cat.id) })),
+      { cat: { id: 'pinned', label: 'Pinned' }, tools: shortcuts },
+      ...TOOL_CATEGORIES.map(cat => ({ cat, tools: rest.filter(r => r.tool.category === cat.id) })),
     ].filter(group => group.tools.length > 0);
-  }, [query, results]);
+  }, [query, results, pinned]);
 
   const flatList = grouped ? grouped.flatMap((g) => g.tools) : results;
 
@@ -118,7 +124,7 @@ export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark 
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
-          className="fixed inset-0 z-100 flex items-start justify-center bg-black/30 backdrop-blur-[4px] px-4 pt-[14vh]"
+          className="fixed inset-0 z-100 flex items-start justify-center bg-black/30 backdrop-blur-[4px] px-4 pt-[7dvh] sm:pt-[14dvh]"
           onClick={onClose}
         >
           <motion.div
@@ -130,7 +136,7 @@ export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark 
             role="dialog"
             aria-modal="true"
             aria-label="Find a tool"
-            className="command-palette surface-panel flex max-h-[68vh] w-full max-w-xl flex-col overflow-hidden"
+            className="command-palette surface-panel flex max-h-[68dvh] w-full max-w-xl flex-col overflow-hidden"
           >
             <div className="flex items-center gap-3 border-b border-border px-4 py-4">
               <Search size={16} className="text-muted-foreground shrink-0" />
@@ -140,9 +146,11 @@ export function CommandPalette({ open, onClose, onSelect, onToggleTheme, isDark 
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Search tools"
                 placeholder="Search tools…"
-                className="flex-1 bg-transparent text-[15px] focus:outline-none placeholder:text-muted-foreground/50"
+                className="min-w-0 flex-1 rounded-md bg-transparent text-base placeholder:text-muted-foreground"
               />
-              <kbd className="shrink-0 rounded-md border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">esc</kbd>
+              <button aria-label="Close search" onClick={onClose} className="shrink-0 rounded-md border border-border bg-secondary px-2 py-1 text-xs text-muted-foreground">
+                <kbd className="hidden sm:inline">esc</kbd><X size={17} className="sm:hidden" />
+              </button>
             </div>
 
             <div ref={listRef} className="flex-1 overflow-y-auto p-2">
@@ -242,7 +250,7 @@ function ResultRow({
       }`}
     >
       <div
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border ${
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
           active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-secondary text-muted-foreground'
         }`}
       >

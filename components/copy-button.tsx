@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Copy, Check, CircleAlert } from 'lucide-react';
 
 interface CopyButtonProps {
@@ -13,16 +13,22 @@ interface CopyButtonProps {
 }
 
 export function CopyButton({ text, className = '', size = 16, title = 'Copy', label, icon }: CopyButtonProps) {
-  const [status, setStatus] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [lastCopy, setLastCopy] = useState<{ source: typeof text; status: 'copied' | 'error' }>();
+  const status = lastCopy?.source === text ? lastCopy.status : 'idle';
+
+  useEffect(() => {
+    if (!lastCopy) return;
+    const timer = setTimeout(() => setLastCopy(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [lastCopy]);
 
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(typeof text === 'function' ? text() : text);
-      setStatus('copied');
+      setLastCopy({ source: text, status: 'copied' });
     } catch {
-      setStatus('error');
+      setLastCopy({ source: text, status: 'error' });
     }
-    setTimeout(() => setStatus('idle'), 1800);
   }
   const feedback = status === 'copied' ? 'Copied' : 'Clipboard unavailable';
 
@@ -30,7 +36,7 @@ export function CopyButton({ text, className = '', size = 16, title = 'Copy', la
     <button
       type="button"
       onClick={handleCopy}
-      className={`p-2 rounded-lg hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground ${className}`}
+      className={`shrink-0 p-2 rounded-lg hover:bg-secondary transition-colors text-muted-foreground hover:text-foreground ${className}`}
       title={status === 'idle' ? title : feedback}
     >
       {status === 'error' ? <CircleAlert size={size} /> : status === 'copied' ? <Check size={size} className={label ? '' : 'text-accent'} /> : icon ?? <Copy size={size} />}

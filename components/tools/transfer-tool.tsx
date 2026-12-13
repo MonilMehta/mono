@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { upload } from '@vercel/blob/client';
 import { Check, Download, FileUp, LoaderCircle, RotateCcw, Send, Type } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
-import { MAX_FILE_BYTES, MAX_TEXT_BYTES, normalizeTransferCode } from '@/lib/transfer-shared';
+import { isValidTransferCode, MAX_FILE_BYTES, MAX_TEXT_BYTES, normalizeTransferCode } from '@/lib/transfer-shared';
 
 type SendKind = 'text' | 'file';
 type Reservation = { code: string; uploadSecret: string; pathname: string };
@@ -28,7 +28,16 @@ export default function TransferTool() {
   const [receiving, setReceiving] = useState(false);
   const [receivedText, setReceivedText] = useState('');
   const [receivedFile, setReceivedFile] = useState('');
+  const [usedCode, setUsedCode] = useState('');
   const [receiveError, setReceiveError] = useState('');
+  const textBytes = new Blob([text]).size;
+  let sendLimitError = '';
+  if (sendKind === 'text' && textBytes > MAX_TEXT_BYTES) sendLimitError = 'Text transfers are limited to 100 KB.';
+  if (sendKind === 'file' && file) {
+    if (!file.size) sendLimitError = 'Choose a non-empty file.';
+    if (file.size > MAX_FILE_BYTES) sendLimitError = 'Files are limited to 25 MB.';
+  }
+  const canReceive = !receiving && isValidTransferCode(receiveCode) && receiveCode !== usedCode;
 
   async function createTransfer() {
     setSending(true);
@@ -75,11 +84,10 @@ export default function TransferTool() {
   }
 
   async function receiveTransfer() {
-    const code = normalizeTransferCode(receiveCode);
+    if (!canReceive) return;
+    const code = receiveCode;
     setReceiving(true);
     setReceiveError('');
-    setReceivedText('');
-    setReceivedFile('');
     try {
       const response = await fetch(`/api/transfer/${code}`, { cache: 'no-store' });
       if (!response.ok) {
@@ -96,10 +104,14 @@ export default function TransferTool() {
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setReceivedText('');
         setReceivedFile(name);
       } else {
         setReceivedText(await response.text());
+        setReceivedFile('');
       }
+      setUsedCode(code);
+      setReceiveCode('');
     } catch (error) {
       setReceiveError(error instanceof Error ? error.message : 'Could not receive transfer.');
     } finally {
@@ -152,6 +164,7 @@ export default function TransferTool() {
                   <button
                     key={kind}
                     type="button"
+                    disabled={sending}
                     onClick={() => { setSendKind(kind); setSendError(''); }}
                     className={`flex items-center gap-2 border-b-[3px] px-1 py-4 text-[13px] font-semibold capitalize ${sendKind === kind ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground'}`}
                   >
@@ -164,37 +177,42 @@ export default function TransferTool() {
                   <>
                     <textarea
                       value={text}
-                      onChange={(event) => setText(event.target.value)}
+                      readOnly={sending}
+                      onChange={(event) => { setText(event.target.value); setSendError(''); }}
                       placeholder="Paste text here…"
                       aria-label="Text to transfer"
                       className="gum-input min-h-[210px] flex-1 resize-none p-4 font-mono text-[13px] leading-6 outline-none"
                     />
-                    <p className="mt-2 text-right text-[11px] text-muted-foreground">{new Blob([text]).size.toLocaleString()} / {MAX_TEXT_BYTES.toLocaleString()} bytes</p>
+                    <p className="mt-2 text-right text-[11px] text-muted-foreground">{textBytes.toLocaleString()} / {MAX_TEXT_BYTES.toLocaleString()} bytes</p>
                   </>
                 ) : (
                   <button
                     type="button"
+                    disabled={sending}
                     onClick={() => fileInputRef.current?.click()}
                     className="flex min-h-[235px] flex-1 flex-col items-center justify-center rounded-[4px] border border-dashed border-border bg-secondary/20 px-6 text-center hover:bg-secondary/40"
                   >
                     <FileUp size={25} className="mb-3 text-primary" />
-                    <span className="text-[14px] font-semibold">{file?.name || 'Choose a file'}</span>
+                    <span className="max-w-full break-all text-[14px] font-semibold">{file?.name || 'Choose a file'}</span>
                     <span className="mt-1 text-[12px] text-muted-foreground">{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : `Up to ${MAX_FILE_BYTES / 1024 / 1024} MB`}</span>
-                    <input ref={fileInputRef} type="file" className="hidden" onChange={(event) => setFile(event.target.files?.[0] || null)} />
                   </button>
                 )}
+                <input ref={fileInputRef} type="file" hidden disabled={sending} onChange={(event) => {
+                  const selected = event.target.files?.[0];
+                  if (selected) { setFile(selected); setSendError(''); }
+                }} />
                 {sending && sendKind === 'file' && (
                   <div className="mt-4 h-2 overflow-hidden rounded-full bg-secondary">
                     <div className="h-full bg-primary transition-[width]" style={{ width: `${progress}%` }} />
                   </div>
                 )}
-                {sendError && <p role="alert" className="mt-3 text-[12px] font-medium text-destructive">{sendError}</p>}
+                {(sendError || sendLimitError) && <p role="alert" className="mt-3 text-[12px] font-medium text-destructive">{sendError || sendLimitError}</p>}
               </div>
               <div className="border-t border-border px-5 py-4">
                 <button
                   type="button"
                   onClick={() => void createTransfer()}
-                  disabled={sending || (sendKind === 'text' ? !text.trim() || new Blob([text]).size > MAX_TEXT_BYTES : !file || file.size > MAX_FILE_BYTES)}
+                  disabled={sending || !!sendLimitError || (sendKind === 'text' ? !text.trim() : !file)}
                   className="gum-button inline-flex h-10 items-center gap-2 px-4 text-[13px] font-semibold disabled:opacity-40"
                 >
                   {sending ? <LoaderCircle size={14} className="animate-spin" /> : <Send size={14} />}
@@ -215,18 +233,20 @@ export default function TransferTool() {
             <input
               id="transfer-code"
               value={receiveCode}
-              onChange={(event) => setReceiveCode(normalizeTransferCode(event.target.value))}
-              onKeyDown={(event) => { if (event.key === 'Enter' && receiveCode.length === 8) void receiveTransfer(); }}
+              readOnly={receiving}
+              onChange={(event) => { setReceiveCode(normalizeTransferCode(event.target.value)); setReceiveError(''); }}
+              onKeyDown={(event) => { if (event.key === 'Enter' && !event.repeat) void receiveTransfer(); }}
               placeholder="XXXXXXXX"
               autoComplete="off"
               spellCheck={false}
               className="gum-input mt-2 h-14 px-4 text-center font-mono text-[22px] font-bold uppercase tracking-[0.2em] outline-none"
             />
             {receiveError && <p role="alert" className="mt-3 text-[12px] font-medium text-destructive">{receiveError}</p>}
+            {usedCode && usedCode === receiveCode && <p role="status" className="mt-3 text-[12px] text-muted-foreground">This code was already used.</p>}
             {receivedText && (
               <div className="mt-5 flex min-h-0 flex-1 flex-col rounded-[4px] border border-border bg-secondary/20">
                 <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[12px] font-semibold">
-                  Received text <CopyButton text={receivedText} title="Copy received text" />
+                  Received text · {usedCode} <CopyButton text={receivedText} title="Copy received text" />
                 </div>
                 <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-[12px] leading-5">{receivedText}</pre>
               </div>
@@ -235,7 +255,7 @@ export default function TransferTool() {
               <div className="mt-6 flex flex-1 flex-col items-center justify-center text-center">
                 <Download size={28} className="mb-3 text-primary" />
                 <p className="text-[14px] font-semibold">Downloaded {receivedFile}</p>
-                <p className="mt-1 text-[12px] text-muted-foreground">The one-time code is now used.</p>
+                <p className="mt-1 text-[12px] text-muted-foreground">Code {usedCode} has been used.</p>
               </div>
             )}
           </div>
@@ -243,7 +263,7 @@ export default function TransferTool() {
             <button
               type="button"
               onClick={() => void receiveTransfer()}
-              disabled={receiving || receiveCode.length !== 8}
+              disabled={!canReceive}
               className="gum-button inline-flex h-10 items-center gap-2 px-4 text-[13px] font-semibold disabled:opacity-40"
             >
               {receiving ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}

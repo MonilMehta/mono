@@ -5,7 +5,10 @@ export const runtime = 'nodejs';
 export async function POST(request: Request) {
   try {
     await enforceRateLimit(request, 'create');
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return Response.json({ error: 'Enter a valid JSON request.' }, { status: 400 });
+    }
 
     if (body?.kind === 'text') {
       if (typeof body.text !== 'string' || !body.text.trim()) {

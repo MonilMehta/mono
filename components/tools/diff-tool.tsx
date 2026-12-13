@@ -4,23 +4,22 @@ import { useMemo, useState, useRef, useEffect } from 'react';
 import { ChevronUp, ChevronDown, CheckSquare, Square } from 'lucide-react';
 import { diffLines, diffWordsWithSpace } from 'diff';
 import { ToolCard, ToolTextarea, ToolBar } from '@/components/tool-card';
+import { formatJsonSource } from '@/lib/json-utils';
 
 type DiffPart = { type: 'same' | 'add' | 'remove'; text: string };
 type DiffLine = { type: 'same' | 'add' | 'remove'; text: string; lineA?: number; lineB?: number; parts?: DiffPart[] };
 
 function tryFormatJson(val: string) {
   if (!val.trim()) return val;
-  try {
-    const parsed = JSON.parse(val);
-    return JSON.stringify(parsed, null, 2);
-  } catch {
-    return val;
-  }
+  // Parsing and re-serializing can make distinct IDs or duplicate keys compare equal.
+  const result = formatJsonSource(val, 2);
+  return result.ok ? result.text : val;
 }
 
-function computeDiff(a: string, b: string): DiffLine[] {
+function computeDiff(a: string, b: string): DiffLine[] | undefined {
   const result: DiffLine[] = [];
-  const lines = diffLines(a, b);
+  const lines = diffLines(a, b, { timeout: 150, maxEditLength: 5000 });
+  if (!lines) return;
   let lineA = 1, lineB = 1;
   
   for (let i = 0; i < lines.length; i++) {
@@ -42,10 +41,10 @@ function computeDiff(a: string, b: string): DiffLine[] {
       if (nextChunkLines.length === 1) {
         const removedText = chunkLines[0];
         const addedText = nextChunkLines[0];
-        const wordDiff = diffWordsWithSpace(removedText, addedText);
+        const wordDiff = diffWordsWithSpace(removedText, addedText, { timeout: 30, maxEditLength: 500 });
         
-        const remParts: DiffPart[] = wordDiff.filter(p => !p.added).map(p => ({ type: p.removed ? 'remove' : 'same', text: p.value }));
-        const addParts: DiffPart[] = wordDiff.filter(p => !p.removed).map(p => ({ type: p.added ? 'add' : 'same', text: p.value }));
+        const remParts = wordDiff?.filter(p => !p.added).map<DiffPart>(p => ({ type: p.removed ? 'remove' : 'same', text: p.value }));
+        const addParts = wordDiff?.filter(p => !p.removed).map<DiffPart>(p => ({ type: p.added ? 'add' : 'same', text: p.value }));
         
         result.push({ type: 'remove', text: removedText, lineA: lineA++, parts: remParts });
         result.push({ type: 'add', text: addedText, lineB: lineB++, parts: addParts });
@@ -70,30 +69,25 @@ function computeDiff(a: string, b: string): DiffLine[] {
 export default function DiffTool() {
   const [left, setLeft] = useState('');
   const [right, setRight] = useState('');
-  const [debouncedLeft, setDebouncedLeft] = useState('');
-  const [debouncedRight, setDebouncedRight] = useState('');
+  const [compared, setCompared] = useState({ left, right });
   const [autoFormat, setAutoFormat] = useState(true);
   
   const [currentDiffIndex, setCurrentDiffIndex] = useState(-1);
-  const containerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedLeft(left), 300);
+    const t = setTimeout(() => setCompared({ left, right }), 300);
     return () => clearTimeout(t);
-  }, [left]);
+  }, [left, right]);
 
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedRight(right), 300);
-    return () => clearTimeout(t);
-  }, [right]);
-
-  const diff = useMemo(() => {
-    if (!debouncedLeft && !debouncedRight) return [];
-    const a = autoFormat ? tryFormatJson(debouncedLeft) : debouncedLeft;
-    const b = autoFormat ? tryFormatJson(debouncedRight) : debouncedRight;
-    return computeDiff(a, b);
-  }, [debouncedLeft, debouncedRight, autoFormat]);
+  const pending = left !== compared.left || right !== compared.right;
+  const { diff, tooLarge, newline } = useMemo(() => {
+    const a = autoFormat ? tryFormatJson(compared.left) : compared.left;
+    const b = autoFormat ? tryFormatJson(compared.right) : compared.right;
+    const lines = computeDiff(a, b);
+    const newline = a.endsWith('\n') === b.endsWith('\n') ? '' : a.endsWith('\n') ? 'Final newline removed' : 'Final newline added';
+    return { diff: lines ?? [], tooLarge: !lines, newline };
+  }, [compared, autoFormat]);
 
   const diffBlocks = useMemo(() => {
     const blocks: number[] = [];
@@ -162,18 +156,21 @@ export default function DiffTool() {
         </ToolCard>
       </div>
 
-      {(debouncedLeft || debouncedRight) && (
+      {(left || right) && (pending ? <p role="status" className="min-h-64 text-sm text-muted-foreground">Comparing…</p> :
         <ToolCard>
           <ToolBar>
             <span className="text-xs text-muted-foreground flex items-center">
-              <span className="text-destructive">−{stats.removed}</span>
-              <span className="mx-2">·</span>
-              <span className="text-accent">+{stats.added}</span>
-              <span className="mx-2">·</span>
-              {stats.same} unchanged
+              {tooLarge ? 'Comparison paused' : <>
+                <span className="text-destructive">−{stats.removed}</span>
+                <span className="mx-2">·</span>
+                <span className="text-accent">+{stats.added}</span>
+                <span className="mx-2">·</span>
+                {stats.same} unchanged
+              </>}
             </span>
             <button 
               onClick={() => setAutoFormat(!autoFormat)}
+              aria-pressed={autoFormat}
               className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border/50 hover:bg-secondary transition-colors text-xs text-muted-foreground ml-4"
             >
               {autoFormat ? <CheckSquare size={14} className="text-primary" /> : <Square size={14} />}
@@ -201,7 +198,9 @@ export default function DiffTool() {
               </div>
             )}
           </ToolBar>
-          <div ref={containerRef} className="overflow-auto max-h-[500px] p-4 font-mono text-xs leading-[1.6]">
+          <div className="overflow-auto max-h-[500px] p-4 font-mono text-xs leading-[1.6]">
+            {tooLarge && <p role="alert">Too many changes for a live comparison. Try a smaller selection.</p>}
+            {!tooLarge && newline && <p className="mb-2 text-muted-foreground">{newline}</p>}
             {diff.map((line, i) => {
               const isCurrentBlock = currentDiffIndex >= 0 && 
                 i >= diffBlocks[currentDiffIndex] && 

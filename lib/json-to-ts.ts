@@ -2,34 +2,10 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function toPascalCase(name: string): string {
-  return name
-    .replace(/[^a-zA-Z0-9]+/g, ' ')
-    .split(' ')
-    .filter(Boolean)
-    .map(capitalize)
-    .join('') || 'Root';
-}
-
-function inferPrimitive(v: unknown): string {
-  if (v === null) return 'null';
-  if (typeof v === 'string') return 'string';
-  if (typeof v === 'number') return Number.isInteger(v) ? 'number' : 'number';
-  if (typeof v === 'boolean') return 'boolean';
-  return 'unknown';
-}
-
-function mergeTypes(a: string, b: string): string {
-  if (a === b) return a;
-  if (a === 'any' || b === 'any') return 'any';
-  if (a === 'unknown') return b;
-  if (b === 'unknown') return a;
-  const parts = new Set([...a.split(' | '), ...b.split(' | ')]);
-  return [...parts].sort().join(' | ');
+export function typeName(name: string): string {
+  const words = name.match(/[a-zA-Z0-9]+/g);
+  const value = words?.map(word => word[0].toUpperCase() + word.slice(1)).join('') || 'Root';
+  return /^\d/.test(value) ? `Type${value}` : value;
 }
 
 interface TypeGenOptions {
@@ -39,103 +15,68 @@ interface TypeGenOptions {
   readonly?: boolean;
 }
 
-export function jsonToTypeScript(data: unknown, options: TypeGenOptions = {}): string {
-  const {
-    rootName = 'Root',
-    useInterface = true,
-    optionalFields = false,
-    readonly = false,
-  } = options;
-
+// Share the same object names and array member inference across TypeScript and Zod.
+function generate(data: unknown, options: TypeGenOptions, zod: boolean): string {
+  const { rootName = 'Root', useInterface = true, optionalFields = false, readonly = false } = options;
+  const root = typeName(rootName);
+  const names = new Set([root]);
+  const shapes = new Map<string, string>();
   const defs: string[] = [];
-  const seen = new Map<string, string>();
 
-  function emitObject(obj: Record<string, unknown>, name: string): string {
-    const key = JSON.stringify(Object.keys(obj).sort().map((k) => [k, typeof obj[k]]));
-    const cached = seen.get(key + name);
-    if (cached) return cached;
-
-    const typeName = toPascalCase(name);
-    seen.set(key + name, typeName);
-
-    const lines: string[] = [];
-    for (const [k, v] of Object.entries(obj)) {
-      const safeKey = /^[a-zA-Z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
-      const fieldType = infer(v, capitalize(k));
-      const opt = optionalFields || v === null || v === undefined ? '?' : '';
-      const ro = readonly ? 'readonly ' : '';
-      lines.push(`  ${ro}${safeKey}${opt}: ${fieldType};`);
-    }
-
-    const keyword = useInterface ? 'interface' : 'type';
-    const body = useInterface
-      ? `export ${keyword} ${typeName} {\n${lines.join('\n')}\n}`
-      : `export ${keyword} ${typeName} = {\n${lines.join('\n')}\n};`;
-    defs.push(body);
-    return typeName;
-  }
-
-  function infer(value: unknown, name: string): string {
+  function infer(value: unknown, name: string, top = false): string {
     if (Array.isArray(value)) {
-      if (value.length === 0) return 'unknown[]';
-      let itemType = infer(value[0], name.replace(/s$/, '') || 'Item');
-      for (let i = 1; i < value.length; i++) {
-        itemType = mergeTypes(itemType, infer(value[i], name.replace(/s$/, '') || 'Item'));
-      }
-      return `${itemType.includes('|') ? `(${itemType})` : itemType}[]`;
+      const item = name.replace(/s$/, '') || 'Item';
+      const itemName = item === name ? `${name}Item` : item;
+      const types = [...new Set(value.map(v => infer(v, itemName)))];
+      if (!types.length) return zod ? 'z.array(z.unknown())' : 'unknown[]';
+      if (zod) return `z.array(${types.length === 1 ? types[0] : `z.union([${types.join(', ')}])`})`;
+      return types.length === 1 ? `${types[0]}[]` : `(${types.join(' | ')})[]`;
     }
-    if (isPlainObject(value)) {
-      return emitObject(value, name);
+    if (!isPlainObject(value)) {
+      const kind = value === null ? 'null' : typeof value;
+      return zod ? `z.${kind}()` : kind;
     }
-    return inferPrimitive(value);
+
+    // Infer children first so references in generated Zod constants are initialized.
+    const fields = Object.entries(value).map(([key, v]) => {
+      const safe = key === '__proto__' ? '["__proto__"]' : /^[a-zA-Z_$][\w$]*$/.test(key) ? key : JSON.stringify(key);
+      const field = infer(v, typeName(key));
+      if (zod) return `  ${safe}: ${field},`;
+      return `  ${readonly ? 'readonly ' : ''}${safe}${optionalFields ? '?' : ''}: ${field};`;
+    });
+    let id = name;
+    if (!top) {
+      const shape = JSON.stringify([name, [...fields].sort()]);
+      const known = shapes.get(shape);
+      if (known) return known;
+      let suffix = 2;
+      while (names.has(id)) id = `${name}${suffix++}`;
+      names.add(id);
+      shapes.set(shape, id);
+    }
+    const body = `{\n${fields.join('\n')}\n}`;
+    if (zod) {
+      // A narrower union member must not swallow fields from a larger object.
+      defs.push(`export const ${id}Schema = z.object(${body}).strict();`);
+      return `${id}Schema`;
+    }
+    defs.push(useInterface ? `export interface ${id} ${body}` : `export type ${id} = ${body};`);
+    return id;
   }
 
-  const rootType = infer(data, rootName);
-  if (defs.length === 0) {
-    return `export type ${toPascalCase(rootName)} = ${rootType};`;
+  const expression = infer(data, root, true);
+  if (!isPlainObject(data)) {
+    defs.push(zod ? `export const ${root}Schema = ${expression};` : `export type ${root} = ${expression};`);
   }
-  // Ensure root alias if root was a primitive/array
-  if (!defs.some((d) => d.includes(` ${toPascalCase(rootName)} `) || d.includes(` ${toPascalCase(rootName)} {`))) {
-    defs.unshift(`export type ${toPascalCase(rootName)} = ${rootType};`);
-  }
-  return defs.reverse().join('\n\n');
+  return zod ? `import { z } from 'zod';\n\n${defs.join('\n\n')}` : defs.reverse().join('\n\n');
+}
+
+export function jsonToTypeScript(data: unknown, options: TypeGenOptions = {}): string {
+  return generate(data, options, false);
 }
 
 export function jsonToZod(data: unknown, rootName = 'Root'): string {
-  const defs: string[] = [];
-  const emitted = new Set<string>();
-
-  function zodFor(value: unknown, name: string): string {
-    if (value === null) return 'z.null()';
-    if (typeof value === 'string') return 'z.string()';
-    if (typeof value === 'number') return 'z.number()';
-    if (typeof value === 'boolean') return 'z.boolean()';
-    if (Array.isArray(value)) {
-      if (value.length === 0) return 'z.array(z.unknown())';
-      return `z.array(${zodFor(value[0], name.replace(/s$/, '') || 'Item')})`;
-    }
-    if (isPlainObject(value)) {
-      const typeName = toPascalCase(name);
-      if (!emitted.has(typeName)) {
-        emitted.add(typeName);
-        const fields = Object.entries(value)
-          .map(([k, v]) => {
-            const safe = /^[a-zA-Z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
-            return `  ${safe}: ${zodFor(v, capitalize(k))},`;
-          })
-          .join('\n');
-        defs.push(`export const ${typeName}Schema = z.object({\n${fields}\n});`);
-      }
-      return `${typeName}Schema`;
-    }
-    return 'z.unknown()';
-  }
-
-  const root = zodFor(data, rootName);
-  if (defs.length === 0) {
-    return `import { z } from 'zod';\n\nexport const ${toPascalCase(rootName)}Schema = ${root};`;
-  }
-  return `import { z } from 'zod';\n\n${defs.reverse().join('\n\n')}`;
+  return generate(data, { rootName }, true);
 }
 
 export function sampleMock(data: unknown): unknown {
@@ -143,14 +84,21 @@ export function sampleMock(data: unknown): unknown {
     return data.length > 0 ? [sampleMock(data[0])] : [];
   }
   if (isPlainObject(data)) {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(data)) {
-      out[k] = sampleMock(v);
-    }
-    return out;
+    return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, sampleMock(v)]));
   }
   if (typeof data === 'string') return 'string';
   if (typeof data === 'number') return 0;
   if (typeof data === 'boolean') return false;
   return null;
+}
+
+export function toFactory(data: unknown, rootName: string): string {
+  const name = typeName(rootName);
+  const mock = JSON.stringify(sampleMock(data), null, 2)
+    .replace(/\n/g, '\n  ')
+    .replace(/"__proto__":/g, '["__proto__"]:');
+  if (!isPlainObject(data)) {
+    return `export function create${name}(value: ${name} = ${mock}): ${name} {\n  return value;\n}`;
+  }
+  return `export function create${name}(overrides: Partial<${name}> = {}): ${name} {\n  return {\n    ...(${mock} as ${name}),\n    ...overrides,\n  };\n}`;
 }

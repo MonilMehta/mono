@@ -2,45 +2,79 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { ArrowUpRight, Search } from 'lucide-react';
-import { TOOLS, TOOL_CATEGORIES } from '@/lib/tools-registry';
+import { ChevronDown, Pin, Search } from 'lucide-react';
+import { TOOL_GROUPS, getTool, type ToolId } from '@/lib/tools-registry';
+import { ToolArt } from './tool-art';
 import { PasteIntake } from './paste-intake';
+import type { ToolPins } from './use-pinned-tools';
 import type { ToolProps } from '@/lib/paste-routing';
 import styles from './tools/workbench.module.css';
 
 const featuredIds = ['image', 'checksum', 'clamp'];
 const collection = [
-  ...featuredIds.map(id => TOOLS.find(tool => tool.id === id)!),
-  ...TOOLS.filter(tool => tool.id !== 'library' && !featuredIds.includes(tool.id)),
+  ...featuredIds.map(id => getTool(id)!),
+  ...TOOL_GROUPS.flatMap(group => group.tools).filter(tool => !featuredIds.includes(tool.id)),
 ];
-const categories = TOOL_CATEGORIES.filter(category => collection.some(tool => tool.category === category.id));
+const categories = [{ id: 'all', label: 'All tools' }, ...TOOL_GROUPS];
 
-export default function ToolLibrary({ openTool }: Required<Pick<ToolProps, 'openTool'>>) {
+type Props = ToolPins & Required<Pick<ToolProps, 'openTool'>> & { onSelect: (id: ToolId) => void };
+
+export default function ToolLibrary({ openTool, onSelect, pinned, togglePin }: Props) {
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
-  const results = collection.filter(tool => (category === 'all' || tool.category === category) &&
-    [tool.label, tool.description, ...tool.keywords ?? []].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const words = query.trim().toLowerCase().split(/\s+/);
+  const results = collection.filter(tool => {
+    if (category !== 'all' && tool.category !== category) return false;
+    const fields = [tool.label, tool.description, ...(tool.keywords ?? [])].join(' ').toLowerCase();
+    return words.every(word => fields.includes(word));
+  });
 
-  return <div className={styles.workspace}>
-    <header className={styles.heading}><strong className="text-2xl font-medium tracking-tight">Pasteboard</strong><span>{collection.length} tools</span></header>
-    <PasteIntake openTool={openTool} />
-    <div className={styles.catalogControls}>
-      <div className={styles.filters} aria-label="Tool categories">
-        {[{ id: 'all', label: 'All' }, ...categories].map(item => <button key={item.id} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.label}</button>)}
+  return (
+    <div className={styles.workspace}>
+      <PasteIntake openTool={openTool} />
+      <div className={styles.catalogControls}>
+        <div className={styles.filters} role="group" aria-label="Tool categories">
+          {categories.map(item => (
+            <button key={item.id} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.label}{item.id === 'all' && <span className='ml-1.5 opacity-70'>{collection.length}</span>}</button>
+          ))}
+        </div>
+        <label className={styles.category}>
+          <select aria-label="Tool category" value={category} onChange={event => setCategory(event.target.value)}>
+            {categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+          <ChevronDown size={15} aria-hidden="true"/>
+        </label>
+        <label className={styles.search}>
+          <Search size={15} />
+          <input aria-label="Filter tools" type="search" placeholder="Filter tools…" value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
       </div>
-      <label className={styles.search}><Search size={15} /><input aria-label="Filter tools" placeholder="Filter tools…" value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <div className={styles.catalog}>
+        {results.map(({ id, label, description, icon: Icon }) => {
+          const isPinned = pinned.includes(id);
+          const action = isPinned ? 'Unpin' : 'Pin';
+          return (
+            <div key={id} className={styles.toolItem}>
+              <Link href={`/?tool=${id}`} className={styles.toolLink} prefetch={false}
+                onNavigate={event => { event.preventDefault(); onSelect(id); }}>
+                <ToolArt id={id} />
+                <strong><Icon size={17} strokeWidth={1.7} />{label}</strong>
+                <span>{description}</span>
+              </Link>
+              <button className={styles.pin} aria-pressed={isPinned} onClick={() => togglePin(id)}
+                aria-label={`${action} ${label}`} title={isPinned ? 'Unpin from sidebar' : 'Pin to sidebar'}>
+                <Pin size={15} fill={isPinned ? 'currentColor' : 'none'} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {!results.length && (
+        <div role="status" className="py-8 text-center text-sm text-muted-foreground">
+          No tools match these filters.
+          <button className="ml-2 font-medium text-primary" onClick={() => { setCategory('all'); setQuery(''); }}>Clear filters</button>
+        </div>
+      )}
     </div>
-    <div className={styles.catalog}>
-      {results.map(({ id, label, description, icon: Icon }) => <Link href={`/?tool=${id}`} key={id} className={styles.toolLink}>
-        {featuredIds.includes(id) && <div aria-hidden="true" className={styles.toolArt} data-tool={id}>
-          {id === 'image' && <><span>JPG</span><b>→</b><span>WebP</span></>}
-          {id === 'checksum' && <><code>SHA-256</code><div className={styles.digest}>e3b0 c442<br />98fc 1c14</div></>}
-          {id === 'clamp' && <><i>Aa</i><i>Aa</i><i>Aa</i></>}
-        </div>}
-        <Icon size={22} strokeWidth={1.5} /><ArrowUpRight size={15} className={styles.arrow} />
-        <strong>{label}</strong><span>{description}</span>
-      </Link>)}
-    </div>
-    {!results.length && <p role="status">No tools match this filter.</p>}
-  </div>;
+  );
 }

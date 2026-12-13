@@ -2,20 +2,12 @@
 
 import type { ToolProps } from '@/lib/paste-routing';
 
-import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Upload, AlertCircle, X, Check, Copy, Code2, MonitorPlay, FileJson, Smartphone, Link } from 'lucide-react';
+import { Upload, AlertCircle, X, Code2, MonitorPlay, FileJson, Smartphone, Link } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
 import { formatBytes } from '@/lib/json-utils';
-
-function minifySvg(svg: string): string {
-  return svg
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/>\s+</g, '><')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/\s+\/>/g, '/>')
-    .trim();
-}
+import { parseSvg, standaloneSvg, svgComponent } from '@/lib/svg-output';
 
 function toDataUri(svg: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
@@ -25,51 +17,6 @@ function toBase64Uri(svg: string): string {
   return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
 }
 
-function svgToJsx(svg: string, componentName: string): string {
-  let jsx = svg
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())
-    .replace(/\bclass=/g, 'className=')
-    .replace(/\bstroke-width=/g, 'strokeWidth=')
-    .replace(/\bfill-rule=/g, 'fillRule=')
-    .replace(/\bclip-rule=/g, 'clipRule=')
-    .replace(/\bstroke-linecap=/g, 'strokeLinecap=')
-    .replace(/\bstroke-linejoin=/g, 'strokeLinejoin=');
-
-  return `function ${componentName}(props: React.SVGProps<SVGSVGElement>) {\n  return (\n    ${jsx.replace(/<svg/, '<svg {...props}')}\n  );\n}`;
-}
-
-function svgToReactNative(svg: string, componentName: string): string {
-  const tagsUsed = new Set<string>();
-  const tagRegex = /<(\w+)/g;
-  let m;
-  while ((m = tagRegex.exec(svg)) !== null) tagsUsed.add(m[1]);
-
-  const tagMap: Record<string, string> = {
-    svg: 'Svg', path: 'Path', circle: 'Circle', rect: 'Rect', g: 'G',
-    line: 'Line', polygon: 'Polygon', polyline: 'Polyline', ellipse: 'Ellipse',
-    defs: 'Defs', linearGradient: 'LinearGradient', stop: 'Stop', text: 'Text',
-  };
-
-  let body = svg.replace(/<!--[\s\S]*?-->/g, '');
-  Object.entries(tagMap).forEach(([html, rn]) => {
-    if (tagsUsed.has(html)) {
-      body = body.replace(new RegExp(`<${html}(\\s|>|/)`, 'g'), `<${rn}$1`);
-      body = body.replace(new RegExp(`</${html}>`, 'g'), `</${rn}>`);
-    }
-  });
-  body = body
-    .replace(/\bclass=/g, 'className=')
-    .replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
-
-  const imports = Array.from(tagsUsed)
-    .map((t) => tagMap[t])
-    .filter(Boolean);
-  const uniqueImports = Array.from(new Set(imports));
-
-  return `import Svg, { ${uniqueImports.filter((i) => i !== 'Svg').join(', ')} } from 'react-native-svg';\n\nfunction ${componentName}(props: SvgProps) {\n  return (\n    ${body.replace(/<Svg/, '<Svg {...props}')}\n  );\n}`;
-}
-
 type TabMode = 'minify' | 'jsx' | 'rn' | 'uri';
 
 export default function SvgTool({ initial }: ToolProps) {
@@ -77,53 +24,37 @@ export default function SvgTool({ initial }: ToolProps) {
   const [showOutput, setShowOutput] = useState(Boolean(initial?.text));
   const [isDragging, setIsDragging] = useState(false);
   const [tab, setTab] = useState<TabMode>('minify');
-  const [copied, setCopied] = useState(false);
-  
+  const [fileError, setFileError] = useState('');
+  const job = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const isValidSvg = useMemo(() => input.trim().startsWith('<svg') || input.includes('<svg'), [input]);
-
-  const minified = useMemo(() => (isValidSvg ? minifySvg(input) : ''), [input, isValidSvg]);
-  const jsxOutput = useMemo(() => (isValidSvg ? svgToJsx(input, 'MyIcon') : ''), [input, isValidSvg]);
-  const rnOutput = useMemo(() => (isValidSvg ? svgToReactNative(input, 'MyIcon') : ''), [input, isValidSvg]);
-  const dataUri = useMemo(() => (isValidSvg ? toDataUri(minified) : ''), [minified, isValidSvg]);
-  const base64Uri = useMemo(() => (isValidSvg ? toBase64Uri(minified) : ''), [minified, isValidSvg]);
-
-  const savings = input.trim() && minified
-    ? Math.round(((input.length - minified.length) / input.length) * 100)
-    : 0;
+  const root = useMemo(() => parseSvg(input), [input]);
+  const isValidSvg = !!root;
+  const minified = useMemo(() => root ? new XMLSerializer().serializeToString(root) : '', [root]);
+  const markup = root ? standaloneSvg(root, minified) : '';
+  const dataUri = useMemo(() => markup ? toDataUri(markup) : '', [markup]);
+  const base64Uri = useMemo(() => markup && tab === 'uri' ? toBase64Uri(markup) : '', [markup, tab]);
+  const sourceBytes = new TextEncoder().encode(input).length;
+  const savings = minified ? Math.round((1 - new TextEncoder().encode(minified).length / sourceBytes) * 100) : 0;
 
   const handleInputChange = (value: string) => {
+    job.current++;
+    setFileError('');
     setInput(value);
-    if (!value.trim()) {
-      setShowOutput(false);
-      return;
-    }
-    // We can auto-show output if they paste valid SVG
-    if (value.trim().startsWith('<svg') || value.includes('<svg')) {
-      setTimeout(() => setShowOutput(true), 100);
-    }
   };
 
-  const loadFileContent = (text: string) => {
-    setInput(text);
-    if (text.trim().startsWith('<svg') || text.includes('<svg')) {
+  async function handleFile(file: File) {
+    const id = ++job.current;
+    setFileError('');
+    try {
+      const text = await file.text();
+      if (id !== job.current) return;
+      if (!parseSvg(text)) throw new Error();
+      setInput(text);
       setShowOutput(true);
+    } catch {
+      if (id === job.current) setFileError('Choose a valid SVG file.');
     }
-  };
-
-  const handleFile = (file: File) => {
-    if (!file.type.includes('svg') && !file.name.endsWith('.svg')) {
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      if (text) loadFileContent(text);
-    };
-    reader.readAsText(file);
-  };
+  }
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -133,26 +64,20 @@ export default function SvgTool({ initial }: ToolProps) {
   };
 
   const clear = () => {
-    setInput('');
+    handleInputChange('');
     setShowOutput(false);
   };
 
   const activeOutputText = useMemo(() => {
+    if (!root) return '';
     if (tab === 'minify') return minified;
-    if (tab === 'jsx') return jsxOutput;
-    if (tab === 'rn') return rnOutput;
+    if (tab === 'jsx' || tab === 'rn') return svgComponent(root, tab === 'rn');
     return `URL Encoded:\n${dataUri}\n\nBase64:\n${base64Uri}`;
-  }, [tab, minified, jsxOutput, rnOutput, dataUri, base64Uri]);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(activeOutputText).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
+  }, [tab, root, minified, dataUri, base64Uri]);
 
   return (
-    <div className="w-full">
+    <div className="w-full" onDragOver={e => e.preventDefault()} onDrop={handleDrop}>
+      {fileError && <p role="alert" className="mb-3 text-sm text-destructive">{fileError}</p>}
       <AnimatePresence mode="wait">
         {!showOutput ? (
           <motion.div 
@@ -172,7 +97,6 @@ export default function SvgTool({ initial }: ToolProps) {
                 setIsDragging(true);
               }}
               onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
             >
               <AnimatePresence>
                 {isDragging && (
@@ -219,7 +143,7 @@ export default function SvgTool({ initial }: ToolProps) {
                 </div>
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  className="hidden sm:inline-flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/35 hover:bg-secondary/80 active:scale-95"
+                  className="inline-flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/35 hover:bg-secondary/80 active:scale-95"
                 >
                   <Upload size={16} />
                   Upload
@@ -227,7 +151,16 @@ export default function SvgTool({ initial }: ToolProps) {
               </div>
 
               <textarea
-                ref={textareaRef}
+                aria-label="SVG input"
+                onPaste={event => {
+                  const text = event.clipboardData.getData('text/plain');
+                  const field = event.currentTarget;
+                  if (field.selectionEnd - field.selectionStart === field.value.length && parseSvg(text)) {
+                    event.preventDefault();
+                    handleInputChange(text);
+                    setShowOutput(true);
+                  }
+                }}
                 value={input}
                 onChange={(e) => handleInputChange(e.target.value)}
                 placeholder={`Paste SVG code or drop a .svg file...\n\n<svg viewBox="0 0 24 24" fill="none">\n  <path d="M12 2L2 22h20L12 2z" />\n</svg>`}
@@ -242,7 +175,7 @@ export default function SvgTool({ initial }: ToolProps) {
                       input && !isValidSvg ? 'text-destructive' : 'text-muted-foreground'
                     }`}
                   >
-                    {input && !isValidSvg ? 'No <svg> tag detected' : 'Paste SVG code or upload a file...'}
+                    {input && !isValidSvg ? 'Invalid or incomplete SVG' : isValidSvg ? 'Ready to preview' : 'Paste SVG code or upload a file...'}
                   </span>
                 </div>
 
@@ -278,7 +211,7 @@ export default function SvgTool({ initial }: ToolProps) {
             className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
           >
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-              <div className="flex items-center gap-1 bg-secondary/40 p-1.5 rounded-2xl w-fit overflow-x-auto no-scrollbar shrink-0 border border-border/30">
+              <div className="flex items-center gap-1 bg-secondary/40 p-1.5 rounded-2xl max-w-full w-fit overflow-x-auto no-scrollbar shrink-0 border border-border/30">
                 {(['minify', 'jsx', 'rn', 'uri'] as const).map((t) => {
                   const icons = {
                     minify: <MonitorPlay size={14} className="mr-2" />,
@@ -309,14 +242,8 @@ export default function SvgTool({ initial }: ToolProps) {
               </div>
               
               <div className="flex items-center gap-1 shrink-0 bg-secondary/40 p-1.5 rounded-2xl border border-border/30">
-                <button
-                  onClick={handleCopy}
-                  className="p-2.5 rounded-xl hover:bg-background transition-all active:scale-95 text-muted-foreground hover:text-foreground flex items-center gap-2"
-                  title="Copy Output"
-                >
-                  {copied ? <Check size={14} className="text-accent" /> : <Copy size={14} />}
-                  <span className="text-xs font-medium pr-1 hidden sm:inline">Copy</span>
-                </button>
+                {activeOutputText && <CopyButton key={tab} text={activeOutputText} size={14}
+                  className="flex items-center gap-2 text-xs font-medium" label="Copy" title="Copy Output" />}
                 <div className="w-px h-5 bg-border/50 mx-1"></div>
                 <button
                   onClick={clear}
@@ -335,11 +262,12 @@ export default function SvgTool({ initial }: ToolProps) {
                   <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
                     <Code2 size={14} /> Source Code
                   </span>
-                  <span className="text-xs text-muted-foreground">{formatBytes(input.length)}</span>
+                  <span className="text-xs text-muted-foreground">{formatBytes(sourceBytes)}</span>
                 </div>
                 <textarea
                   value={input}
-                  onChange={(e) => setInput(e.target.value)}
+                  aria-label="SVG source"
+                  onChange={(e) => handleInputChange(e.target.value)}
                   className="flex-1 bg-background/35 p-6 font-mono text-xs leading-relaxed resize-none focus:outline-none text-foreground/80 whitespace-pre"
                   spellCheck={false}
                 />
@@ -353,9 +281,9 @@ export default function SvgTool({ initial }: ToolProps) {
                     <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider bg-background/80 px-2 py-1 rounded-md">Live Preview</span>
                   </div>
                   {isValidSvg ? (
-                    <img src={toDataUri(minified || input)} alt="SVG preview" className="h-full w-full object-contain" />
+                    <img src={dataUri} alt="SVG preview" className="h-full w-full object-contain" />
                   ) : (
-                    <p className="text-xs text-muted-foreground">Invalid SVG</p>
+                    <p role="alert" className="text-xs text-destructive">Invalid or incomplete SVG</p>
                   )}
                 </div>
                 
@@ -368,13 +296,13 @@ export default function SvgTool({ initial }: ToolProps) {
                       {tab === 'rn' && 'React Native Component'}
                       {tab === 'uri' && 'Data URIs'}
                     </span>
-                    {tab === 'minify' && (
+                    {tab === 'minify' && isValidSvg && savings >= 0 && (
                       <span className="text-xs text-accent font-medium">Saved {savings}%</span>
                     )}
                   </div>
                   
                   <div className="flex-1 p-6 overflow-auto bg-background/35">
-                    {tab === 'uri' ? (
+                    {!isValidSvg ? null : tab === 'uri' ? (
                       <div className="space-y-6">
                         <div>
                           <div className="flex items-center justify-between mb-2">

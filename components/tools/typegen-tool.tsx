@@ -5,7 +5,7 @@ import { Boxes } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
 import { CodeHighlight } from '@/components/code-highlight';
-import { jsonToTypeScript, jsonToZod, sampleMock } from '@/lib/json-to-ts';
+import { jsonToTypeScript, jsonToZod, sampleMock, toFactory, typeName } from '@/lib/json-to-ts';
 
 type OutputKind = 'typescript' | 'zod' | 'mock' | 'factory' | 'msw';
 
@@ -16,14 +16,6 @@ const OUTPUTS: { id: OutputKind; label: string }[] = [
   { id: 'factory', label: 'Factory' },
   { id: 'msw', label: 'MSW' },
 ];
-
-function toFactory(data: unknown, name: string): string {
-  const mock = JSON.stringify(sampleMock(data), null, 2)
-    .split('\n')
-    .map((line, index) => (index === 0 ? line : `  ${line}`))
-    .join('\n');
-  return `export function create${name}(overrides: Partial<${name}> = {}): ${name} {\n  return {\n    ...(${mock} as ${name}),\n    ...overrides,\n  };\n}`;
-}
 
 function toMsw(data: unknown, name: string): string {
   const mock = JSON.stringify(sampleMock(data), null, 2);
@@ -42,11 +34,12 @@ export default function TypegenTool() {
     if (!input.trim()) return { text: '', error: null as string | null };
     try {
       const data = JSON.parse(input);
-      const name = rootName.trim() || 'Root';
+      const name = typeName(rootName);
+      const options = { rootName: name, useInterface, optionalFields, readonly };
       switch (kind) {
         case 'typescript':
           return {
-            text: jsonToTypeScript(data, { rootName: name, useInterface, optionalFields, readonly }),
+            text: jsonToTypeScript(data, options),
             error: null,
           };
         case 'zod':
@@ -55,7 +48,7 @@ export default function TypegenTool() {
           return { text: JSON.stringify(sampleMock(data), null, 2), error: null };
         case 'factory':
           return {
-            text: `${jsonToTypeScript(data, { rootName: name, useInterface })}\n\n${toFactory(data, name)}`,
+            text: `${jsonToTypeScript(data, options)}\n\n${toFactory(data, name)}`,
             error: null,
           };
         case 'msw':
@@ -78,13 +71,14 @@ export default function TypegenTool() {
             </ToolChip>
           ))}
         </div>
-        <input
+        {kind !== 'mock' && <input
           value={rootName}
           onChange={(event) => setRootName(event.target.value)}
+          aria-label="Root name"
           placeholder="Root name"
           className="px-3 h-8 rounded-lg bg-secondary/50 text-sm font-mono border border-border/40 focus:outline-none w-36"
-        />
-        {kind === 'typescript' && (
+        />}
+        {(kind === 'typescript' || kind === 'factory') && (
           <>
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <input type="checkbox" checked={useInterface} onChange={(event) => setUseInterface(event.target.checked)} />

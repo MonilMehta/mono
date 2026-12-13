@@ -35,23 +35,18 @@ export function curlToBrowserRequest(parsed: ParsedCurl): {
   };
 }
 
-function unquote(s: string): string {
-  if ((s.startsWith("'") && s.endsWith("'")) || (s.startsWith('"') && s.endsWith('"'))) {
-    return s.slice(1, -1);
-  }
-  return s;
-}
-
 function tokenize(input: string): string[] {
   const tokens: string[] = [];
   let current = '';
   let quote: "'" | '"' | null = null;
   let escaped = false;
+  let quoted = false;
 
   const push = () => {
-    if (current.length > 0) {
+    if (current.length > 0 || quoted) {
       tokens.push(current);
       current = '';
+      quoted = false;
     }
   };
 
@@ -65,6 +60,10 @@ function tokenize(input: string): string[] {
       continue;
     }
     if (ch === '\\' && quote !== "'") {
+      if (quote === '"' && !/["`$\\]/.test(cleaned[i + 1])) {
+        current += ch;
+        continue;
+      }
       escaped = true;
       continue;
     }
@@ -74,6 +73,7 @@ function tokenize(input: string): string[] {
       continue;
     }
     if (ch === "'" || ch === '"') {
+      quoted = true;
       quote = ch;
       continue;
     }
@@ -83,6 +83,7 @@ function tokenize(input: string): string[] {
     }
     current += ch;
   }
+  if (quote || escaped) throw new Error('Finish the quoted or escaped value.');
   push();
   return tokens;
 }
@@ -98,13 +99,29 @@ export function parseCurl(input: string): ParsedCurl {
   const headers: Record<string, string> = {};
   let body: string | null = null;
   let methodSet = false;
+  let useQuery = false;
+  let json = false;
 
   for (let i = 1; i < tokens.length; i++) {
-    const t = tokens[i];
-    const next = () => tokens[++i] ?? '';
+    const token = tokens[i];
+    const attached = token.match(/^(-[XHduAe])([\s\S]+)$/) ?? token.match(/^(--[\w-]+)=([\s\S]*)$/);
+    const t = attached?.[1] ?? token;
+    const next = () => {
+      const value = attached?.[2] ?? tokens[++i];
+      if (value === undefined) throw new Error(`Enter a value for ${t}.`);
+      return value;
+    };
 
-    if (t === '-X' || t === '--request') {
+    if (t === '--url') {
+      url = next();
+    } else if (t === '-G' || t === '--get') {
+      useQuery = true;
+    } else if (t === '-I' || t === '--head') {
+      method = 'HEAD';
+      methodSet = true;
+    } else if (t === '-X' || t === '--request') {
       method = next().toUpperCase();
+      if (!/^[A-Z][A-Z0-9_-]*$/.test(method)) throw new Error('Enter a valid request method.');
       methodSet = true;
     } else if (t === '-H' || t === '--header') {
       const raw = next();
@@ -112,13 +129,17 @@ export function parseCurl(input: string): ParsedCurl {
       if (idx > 0) {
         headers[raw.slice(0, idx).trim()] = raw.slice(idx + 1).trim();
       }
-    } else if (t === '-d' || t === '--data' || t === '--data-raw' || t === '--data-binary' || t === '--data-ascii') {
-      body = next();
-      if (!methodSet) method = 'POST';
-    } else if (t === '--json') {
-      body = next();
-      headers['Content-Type'] = headers['Content-Type'] || 'application/json';
-      if (!methodSet) method = 'POST';
+    } else if (['-d', '--data', '--data-raw', '--data-binary', '--data-ascii', '--data-urlencode', '--json'].includes(t)) {
+      let value = next();
+      if (value.startsWith('@') && t !== '--data-raw') throw new Error('Paste the request data in place of the local file reference.');
+      if (t === '--data-urlencode') {
+        const split = value.indexOf('=');
+        value = (split > 0 ? value.slice(0, split + 1) : '') + encodeURIComponent(value.slice(split + 1));
+      }
+      json ||= t === '--json';
+      body = body === null ? value : body + (t === '--json' ? '' : '&') + value;
+    } else if (t === '--form' || t.startsWith('-F') || t === '--form-string') {
+      throw new Error('Multipart form data is not supported.');
     } else if (t === '-u' || t === '--user') {
       headers['Authorization'] = `Basic ${btoa(next())}`;
     } else if (t === '-A' || t === '--user-agent') {
@@ -128,13 +149,25 @@ export function parseCurl(input: string): ParsedCurl {
     } else if (t.startsWith('-') && !t.startsWith('http')) {
       // skip unknown flags; consume value if it doesn't look like another flag/url
       const peek = tokens[i + 1];
-      if (peek && !peek.startsWith('-') && !/^https?:\/\//i.test(peek)) i++;
+      if (!attached && peek && !peek.startsWith('-') && !/^https?:\/\//i.test(peek)) i++;
     } else if (!url && (t.startsWith('http') || t.startsWith('/') || t.includes('.'))) {
-      url = unquote(t);
+      url = t;
     }
   }
 
   if (!url) throw new Error('Could not find a URL in the curl command');
+  if (useQuery && body !== null) {
+    const hash = url.indexOf('#');
+    const base = hash < 0 ? url : url.slice(0, hash);
+    url = base + (base.includes('?') ? '&' : '?') + body + (hash < 0 ? '' : url.slice(hash));
+    body = null;
+  }
+  if (body !== null) {
+    if (!methodSet) method = 'POST';
+    const names = Object.keys(headers).map(name => name.toLowerCase());
+    if (!names.includes('content-type')) headers['Content-Type'] = json ? 'application/json' : 'application/x-www-form-urlencoded';
+    if (json && !names.includes('accept')) headers.Accept = 'application/json';
+  }
 
   const query: Record<string, string> = {};
   try {
@@ -149,102 +182,67 @@ export function parseCurl(input: string): ParsedCurl {
   return { method, url, headers, body, query };
 }
 
-function headersObjectLiteral(headers: Record<string, string>, indent = 2): string {
-  const pad = ' '.repeat(indent);
-  const entries = Object.entries(headers);
-  if (entries.length === 0) return '{}';
-  return `{\n${entries.map(([k, v]) => `${pad}'${k}': '${v.replace(/'/g, "\\'")}',`).join('\n')}\n${' '.repeat(indent - 2)}}`;
+function headersObjectLiteral(headers: Record<string, string>): string {
+  return JSON.stringify(headers, null, 2).replace(/\n/g, '\n  ');
+}
+
+function requestOptions(parsed: ParsedCurl): string {
+  const opts: string[] = [`  method: '${parsed.method}',`];
+  if (Object.keys(parsed.headers).length) {
+    opts.push(`  headers: ${headersObjectLiteral(parsed.headers)},`);
+  }
+  if (parsed.body !== null) {
+    opts.push(`  body: ${JSON.stringify(parsed.body)},`);
+  }
+  return `${JSON.stringify(parsed.url)}, {\n${opts.join('\n')}\n}`;
+}
+
+function readResponse(body = 'res', contentType = "res.headers.get('content-type')") {
+  return `const text = await ${body}.text();
+const data = text.trim() && ${contentType}?.toLowerCase().includes('json') ? JSON.parse(text) : text;`;
 }
 
 export function curlToFetch(parsed: ParsedCurl): string {
-  const opts: string[] = [`  method: '${parsed.method}',`];
-  if (Object.keys(parsed.headers).length) {
-    opts.push(`  headers: ${headersObjectLiteral(parsed.headers, 4)},`);
-  }
-  if (parsed.body !== null) {
-    const isJson = (parsed.headers['Content-Type'] || parsed.headers['content-type'] || '').includes('json');
-    opts.push(isJson ? `  body: JSON.stringify(${tryPrettyJson(parsed.body)}),` : `  body: ${JSON.stringify(parsed.body)},`);
-  }
-  return `const res = await fetch('${parsed.url}', {\n${opts.join('\n')}\n});\nconst data = await res.json();`;
+  return `const res = await fetch(${requestOptions(parsed)});\n${readResponse()}`;
 }
 
 export function curlToAxios(parsed: ParsedCurl): string {
-  const lines = [`method: '${parsed.method.toLowerCase()}',`, `url: '${parsed.url}',`];
+  const lines = [`method: '${parsed.method.toLowerCase()}',`, `url: ${JSON.stringify(parsed.url)},`];
   if (Object.keys(parsed.headers).length) {
-    lines.push(`headers: ${headersObjectLiteral(parsed.headers, 4)},`);
+    lines.push(`headers: ${headersObjectLiteral(parsed.headers)},`);
   }
   if (parsed.body !== null) {
-    const isJson = (parsed.headers['Content-Type'] || parsed.headers['content-type'] || '').includes('json');
-    lines.push(isJson ? `data: ${tryPrettyJson(parsed.body)},` : `data: ${JSON.stringify(parsed.body)},`);
+    lines.push(`data: ${JSON.stringify(parsed.body)},`);
   }
   return `import axios from 'axios';\n\nconst { data } = await axios({\n  ${lines.join('\n  ')}\n});`;
 }
 
 export function curlToPython(parsed: ParsedCurl): string {
-  const headers = Object.entries(parsed.headers)
-    .map(([k, v]) => `    "${k}": "${v.replace(/"/g, '\\"')}",`)
-    .join('\n');
+  // Preserve the original bytes, including JSON true, false and null (invalid Python literals).
   const lines = [
     'import requests',
     '',
-    `url = "${parsed.url}"`,
-    Object.keys(parsed.headers).length ? `headers = {\n${headers}\n}` : 'headers = {}',
+    `url = ${JSON.stringify(parsed.url)}`,
+    `headers = ${JSON.stringify(parsed.headers, null, 4)}`,
   ];
-  if (parsed.body !== null) {
-    const isJson = (parsed.headers['Content-Type'] || parsed.headers['content-type'] || '').includes('json');
-    if (isJson) {
-      lines.push(`payload = ${tryPrettyJson(parsed.body)}`);
-      lines.push(`res = requests.request("${parsed.method}", url, headers=headers, json=payload)`);
-    } else {
-      lines.push(`payload = ${JSON.stringify(parsed.body)}`);
-      lines.push(`res = requests.request("${parsed.method}", url, headers=headers, data=payload)`);
-    }
-  } else {
-    lines.push(`res = requests.request("${parsed.method}", url, headers=headers)`);
-  }
-  lines.push('print(res.json())');
+  if (parsed.body !== null) lines.push(`payload = ${JSON.stringify(parsed.body)}.encode("utf-8")`);
+  lines.push(`res = requests.request("${parsed.method}", url, headers=headers${parsed.body !== null ? ', data=payload' : ''})`);
+  lines.push("print(res.json() if res.content.strip() and 'json' in res.headers.get('content-type', '').lower() else res.text)");
   return lines.join('\n');
 }
 
 export function curlToUndici(parsed: ParsedCurl): string {
-  const opts: string[] = [`  method: '${parsed.method}',`];
-  if (Object.keys(parsed.headers).length) {
-    opts.push(`  headers: ${headersObjectLiteral(parsed.headers, 4)},`);
-  }
-  if (parsed.body !== null) {
-    opts.push(`  body: ${JSON.stringify(parsed.body)},`);
-  }
-  return `import { request } from 'undici';\n\nconst { statusCode, body } = await request('${parsed.url}', {\n${opts.join('\n')}\n});\nconst data = await body.json();\nconsole.log(statusCode, data);`;
+  return `import { request } from 'undici';\n\nconst { statusCode, headers, body } = await request(${requestOptions(parsed)});\n${readResponse('body', "String(headers['content-type'])")}\nconsole.log(statusCode, data);`;
 }
 
 export function curlToReactQuery(parsed: ParsedCurl, kind: 'query' | 'mutation'): string {
   const fetchBody = curlToFetch(parsed);
   if (kind === 'query') {
-    return `import { useQuery } from '@tanstack/react-query';\n\nexport function useApi() {\n  return useQuery({\n    queryKey: ['api'],\n    queryFn: async () => {\n${fetchBody.split('\n').map((l) => `      ${l}`).join('\n')}\n      return data;\n    },\n  });\n}`;
+    return `import { useQuery } from '@tanstack/react-query';\n\nexport function useApi() {\n  return useQuery({\n    queryKey: [${JSON.stringify(parsed.url)}],\n    queryFn: async () => {\n${fetchBody.split('\n').map((l) => `      ${l}`).join('\n')}\n      return data;\n    },\n  });\n}`;
   }
   return `import { useMutation } from '@tanstack/react-query';\n\nexport function useApiMutation() {\n  return useMutation({\n    mutationFn: async () => {\n${fetchBody.split('\n').map((l) => `      ${l}`).join('\n')}\n      return data;\n    },\n  });\n}`;
 }
 
 export function curlToRnFetch(parsed: ParsedCurl): string {
-  // React Native-safe: no undici, explicit JSON headers when body present
-  const headers = { ...parsed.headers };
-  if (parsed.body !== null && !headers['Content-Type'] && !headers['content-type']) {
-    headers['Content-Type'] = 'application/json';
-  }
-  const opts: string[] = [`  method: '${parsed.method}',`];
-  if (Object.keys(headers).length) {
-    opts.push(`  headers: ${headersObjectLiteral(headers, 4)},`);
-  }
-  if (parsed.body !== null) {
-    opts.push(`  body: ${JSON.stringify(parsed.body)},`);
-  }
-  return `// React Native / Expo\nconst res = await fetch('${parsed.url}', {\n${opts.join('\n')}\n});\nif (!res.ok) throw new Error(\`HTTP \${res.status}\`);\nconst data = await res.json();\nreturn data;`;
-}
-
-function tryPrettyJson(s: string): string {
-  try {
-    return JSON.stringify(JSON.parse(s), null, 2);
-  } catch {
-    return JSON.stringify(s);
-  }
+  return `// React Native / Expo\nconst res = await fetch(${requestOptions(parsed)});\nif (!res.ok) throw new Error(\`HTTP \${res.status}\`);\n${readResponse()}\nreturn data;`;
 }

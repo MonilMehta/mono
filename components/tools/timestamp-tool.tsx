@@ -5,6 +5,7 @@ import type { ToolProps } from '@/lib/paste-routing';
 import { useEffect, useState } from 'react';
 import { ToolCard, ToolBar } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
+import { parseIso, parseUnix, type UnixUnit } from '@/lib/timestamps';
 
 function formatRelative(date: Date): string {
   const diff = date.getTime() - Date.now();
@@ -24,75 +25,77 @@ function formatRelative(date: Date): string {
 
 export default function TimestampTool({ initial }: ToolProps) {
   const seed = initial?.text?.trim() ?? '';
-  const [unixInput, setUnixInput] = useState(/^\d+$/.test(seed) ? seed : '');
-  const [isoInput, setIsoInput] = useState(seed.includes('T') ? seed : '');
-  const [now, setNow] = useState(() => new Date());
+  const numeric = /^-?\d+(?:\.\d+)?$/.test(seed);
+  const [unixInput, setUnixInput] = useState(numeric ? seed : '');
+  const [isoInput, setIsoInput] = useState(numeric ? '' : seed);
+  const [unit, setUnit] = useState<UnixUnit>('auto');
+  const [now, setNow] = useState<Date>();
 
   useEffect(() => {
+    setNow(new Date());
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  const unixMs = unixInput.trim() ? Number(unixInput.trim()) : null;
-  const unixDate = unixMs !== null && !isNaN(unixMs)
-    ? new Date(unixInput.trim().length <= 10 ? unixMs * 1000 : unixMs)
-  : null;
-
-  const isoDate = (() => {
-    if (!isoInput.trim()) return null;
-    const d = new Date(isoInput.trim());
-    return isNaN(d.getTime()) ? null : d;
-  })();
+  const unix = parseUnix(unixInput, unit);
+  const isoDate = parseIso(isoInput);
 
   return (
     <div className="space-y-6">
-      <ToolCard className="p-6">
-        <div className="flex items-center justify-between">
+      <ToolCard className="p-4 sm:p-6" minHeight="min-h-0">
+        {now ? <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-xs text-muted-foreground mb-1">Current time</p>
-            <p className="text-2xl font-semibold font-mono">{now.toLocaleString()}</p>
-            <p className="text-xs text-muted-foreground mt-2">{formatRelative(now)}</p>
+            <p className="text-2xl font-semibold font-mono">{now.toLocaleTimeString()}</p>
+            <p className="text-xs text-muted-foreground mt-2">{now.toLocaleDateString()} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
           </div>
-          <div className="text-right space-y-2">
+          <div className="space-y-1">
             <CopyRow label="Unix (s)" value={Math.floor(now.getTime() / 1000).toString()} />
             <CopyRow label="Unix (ms)" value={now.getTime().toString()} />
             <CopyRow label="ISO" value={now.toISOString()} />
           </div>
-        </div>
+        </div> : <div className="min-h-28 text-sm text-muted-foreground">Reading local time…</div>}
       </ToolCard>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <ToolCard>
-          <div className="p-4 border-b border-border/20">
+        <ToolCard minHeight="min-h-0">
+          <div className="p-4 border-b border-border/20 flex flex-wrap gap-2 items-center justify-between">
             <p className="text-sm font-medium">Unix → Human</p>
-            <p className="text-xs text-muted-foreground">Seconds or milliseconds</p>
+            <select aria-label="Unix unit" className="text-xs bg-secondary rounded-lg p-2" value={unit}
+              onChange={event => setUnit(event.target.value as UnixUnit)}>
+              <option value="auto">Auto{unix ? ' (' + unix.unit + ')' : ''}</option>
+              <option value="s">Seconds</option>
+              <option value="ms">Milliseconds</option>
+            </select>
           </div>
           <input
+            aria-label="Unix timestamp"
             value={unixInput}
             onChange={(e) => setUnixInput(e.target.value)}
             placeholder="1704067200 or 1704067200000"
             className="w-full px-6 py-4 bg-transparent font-mono text-sm focus:outline-none"
           />
           <ToolBar>
-            {unixDate ? (
-              <div className="text-xs space-y-1">
-                <p className="text-accent">{unixDate.toLocaleString()}</p>
-                <p className="text-muted-foreground">{formatRelative(unixDate)} · {unixDate.toISOString()}</p>
+            {unix ? (
+              <div className="min-w-0 w-full break-words text-xs space-y-1">
+                <p>{unix.date.toLocaleString()} · {formatRelative(unix.date)}</p>
+                <CopyRow label="ISO" value={unix.date.toISOString()} />
               </div>
             ) : unixInput ? (
               <span className="text-xs text-destructive">Invalid timestamp</span>
             ) : (
-              <span className="text-xs text-muted-foreground">Enter unix timestamp</span>
+              <span className="text-xs text-muted-foreground">Enter a Unix timestamp</span>
             )}
           </ToolBar>
         </ToolCard>
 
-        <ToolCard>
+        <ToolCard minHeight="min-h-0">
           <div className="p-4 border-b border-border/20">
             <p className="text-sm font-medium">ISO → Unix</p>
             <p className="text-xs text-muted-foreground">ISO 8601 date string</p>
           </div>
           <input
+            aria-label="ISO date"
             value={isoInput}
             onChange={(e) => setIsoInput(e.target.value)}
             placeholder="2024-01-01T00:00:00.000Z"
@@ -100,7 +103,7 @@ export default function TimestampTool({ initial }: ToolProps) {
           />
           <ToolBar>
             {isoDate ? (
-              <div className="flex gap-4 text-xs">
+              <div className="flex w-full min-w-0 flex-col gap-2 text-xs">
                 <CopyRow label="s" value={Math.floor(isoDate.getTime() / 1000).toString()} />
                 <CopyRow label="ms" value={isoDate.getTime().toString()} />
                 <span className="text-muted-foreground">{formatRelative(isoDate)}</span>
@@ -119,10 +122,10 @@ export default function TimestampTool({ initial }: ToolProps) {
 
 function CopyRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center gap-2 justify-end">
-      <span className="text-[10px] text-muted-foreground">{label}</span>
-      <code className="text-xs font-mono">{value}</code>
-      <CopyButton text={value} size={12} />
+    <div className="flex min-w-0 items-center gap-2 justify-end">
+      <span className="mr-auto shrink-0 text-xs text-muted-foreground">{label}</span>
+      <code className="break-all text-xs font-mono">{value}</code>
+      <CopyButton title={`Copy ${label}`} text={value} size={14} />
     </div>
   );
 }

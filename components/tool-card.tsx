@@ -43,7 +43,7 @@ interface ToolBarProps {
 
 export function ToolBar({ children }: ToolBarProps) {
   return (
-    <div className="flex items-center justify-between gap-4 border-t border-border bg-card px-5 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border bg-card px-5 py-3.5">
       {children}
     </div>
   );

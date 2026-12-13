@@ -6,6 +6,8 @@
   <img src="public/logo.svg" alt="mono" width="48" height="48" />
 </p>
 
+[Open Mono in your browser](https://mono.monilmehta.com/) · [Try the JSON formatter](https://mono.monilmehta.com/?tool=json)
+
 ## Product tour
 
 [![Watch the Mono product tour](docs/mono-product-tour-poster.png)](docs/mono-product-tour.mp4)
@@ -14,9 +16,9 @@
 
 ## Why mono
 
-- **22 tools, one place** — format JSON, edit Markdown, decode JWTs, convert CSV, transfer files and text, generate types and mock endpoints, inspect diagnostics, build deep links, and more
-- **Keyboard-first** — jump anywhere with `⌘K`, cycle tools with `⌘]` / `⌘[`, collapse the sidebar with `⌘B`
-- **Private by design** — no accounts; processing stays client-side except when you explicitly use Transfer
+- **24 tools, one place** — format JSON, edit Markdown, decode JWTs, convert CSV, transfer files and text, generate types and mock endpoints, inspect diagnostics, build deep links, and more
+- **Keyboard-first** — jump anywhere with `⌘K`, cycle tools with `⌘]` / `⌘[`
+- **Private by design** — no accounts; processing stays client-side except when you use Transfer or create a Mock API endpoint
 - **Built for real payloads** — debounced parsing, paginated tree views, and drag-and-drop for large JSON and images
 
 ## Quick start
@@ -26,13 +28,21 @@ yarn install
 yarn dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Open [Pasteboard](http://localhost:3000/?tool=paste) to paste text or drop a file into a matching tool, or open [My tasks](http://localhost:3000/?tool=tasks) directly.
+Open [http://localhost:3000](http://localhost:3000). The task board opens on a fresh visit. Open [Toolbox](http://localhost:3000/?tool=toolbox) to paste text or drop a file into a matching tool. The [task board](http://localhost:3000/?tool=tasks) also has a direct link. Old links to `/?tool=paste` still open Toolbox.
 
 ```bash
 yarn build    # production build
 yarn start    # run production server
-yarn lint     # lint
+yarn test     # unit tests
 ```
+
+### Workspace
+
+Paste text or an image into the empty Toolbox input to open the matching tool. You can also drop a file, choose a destination for text, or type and press Enter. Pin a tool in Toolbox, its sidebar category or its toolbar. Pinned tools get shortcuts in the sidebar and command palette and remain in their categories. Mono follows your system theme until you click the sun or moon in the sidebar.
+
+In My tasks, type a note or paste, drop or attach an image. Press Enter to pin a task or Shift + Enter for a new line. Click a card to edit it or send a copy to a matching tool. Drag cards to arrange them, Shift-drag to stack, or drop them on Archive or Completed. Drag a card to Trash to shred it. Click Trash to restore it. P0 keeps up to three stacks in Today. The list shows individual tasks, including stack members. Search opens that list temporarily. On phones, the list is the default until you select a view.
+
+Open [GitHub inbox](http://localhost:3000/?tool=github) from the sidebar to pin your own open pull requests, review requests, assignments and issues. Choose a source, repository and priority, then pin one or several results. Mono keeps the optional personal access token in memory until you disconnect or reload. Pinning creates a local task with a link back to GitHub.
 
 ### Deep links
 
@@ -42,6 +52,8 @@ Switch tools via URL:
 /?tool=jwt
 /?tool=csv
 /?tool=image
+/?tool=qr
+/?tool=text
 ```
 
 ## Keyboard shortcuts
@@ -50,50 +62,51 @@ Switch tools via URL:
 |---|---|
 | `⌘K` / `⌘/` | Open command palette |
 | `⌘]` / `⌘[` | Next / previous tool |
-| `⌘B` | Collapse / expand sidebar |
-| `⌘F` | Focus search (in JSON output view) |
+| `⌘F` | Find text in JSON or search the tree |
+| `⌘Enter` | Format or repair JSON in place in JSON Formatter |
 | `↑` `↓` `Enter` | Navigate & select in palette |
 
 ## Tools
 
-### Data
+### Data & text
 | Tool | Description |
 |---|---|
-| **JSON** | Format, validate, tree view with search, copy path/value, delete nodes, file drop |
-| **Diff** | Line-by-line text/JSON comparison |
-| **CSV** | CSV/TSV ↔ JSON, JSON → Markdown tables |
-| **Markdown** | Write, split-preview, and read; local autosave and preview after a 3-second pause |
-| **Schema & Mocks** | JSON → TypeScript, Zod, mock data, factories, or MSW handlers |
-| **cURL** | curl → fetch, Axios, Python, undici, React Query, RN fetch |
-| **Mock API** | Generate a short-lived endpoint with custom GET, POST, and PATCH JSON responses |
-| **Transfer** | Send text or files with an expiring, one-time code |
+| **JSON Formatter** | Paste to repair and format in place, undo, minify, query, transform, and explore JSON in a tree or table |
+| **JSON Editor** | Edit multiple documents, search, fold, jump through an outline and undo changes per document |
+| **Markdown** | Write, preview, and read with local autosave for your main draft |
+| **Diff** | Compare two texts or JSON documents |
+| **CSV** | Convert between CSV, TSV, JSON, and Markdown tables |
+| **Text tools** | Convert case, trim, sort, remove duplicate lines, and count words and bytes |
 
-### Media
+### Build & share
 | Tool | Description |
 |---|---|
-| **Image** | Inspect, compress, resize, extract palette, Base64 export |
-| **SVG** | Preview, minify, export as React / React Native JSX |
+| **Schema & Mocks** | Generate TypeScript, Zod, mock data, factories, or MSW handlers |
+| **cURL** | Convert cURL to code or run a request in the browser |
+| **Mock API** | Generate a temporary endpoint with custom GET, POST, and PATCH responses |
+| **Transfer** | Send text or files with an expiring code |
+| **Deep Link** | Build Expo and universal links and send them to the QR generator |
 
-### Mobile
+### Design
 | Tool | Description |
 |---|---|
-| **BlurHash** | Generate BlurHash & ThumbHash + Expo snippet |
-| **App Assets** | Icon, adaptive icon, splash, favicon from one logo |
-| **Deep Link** | Build Expo / universal links with `app.json` snippet |
+| **Image converter** | Resize, compress, trace, export, and extract palettes |
+| **Fluid type** | Generate responsive CSS with `clamp()` |
+| **SVG** | Preview, minify, and export React or React Native JSX |
+| **BlurHash** | Generate BlurHash, ThumbHash, and Expo snippets |
+| **App Assets** | Create an icon, adaptive icon, splash, and favicon from one logo |
+| **Color** | Convert Hex, RGB, and HSL and generate tints and shades |
 
-### Encode
+### Utilities
 | Tool | Description |
 |---|---|
-| **Encode & Auth** | Base64, JWT decoding, and UUID generation |
-| **URL** | Encode/decode components, parse full URLs |
-
-### Time · Design · Debug
-| Tool | Description |
-|---|---|
-| **Timestamp** | Unix ↔ ISO, live clock, relative time |
-| **Color** | Hex, RGB, HSL with picker; Tailwind/RN copy |
-| **Regex** | Live pattern testing with match highlighting |
-| **Logs & Traces** | Parse logs, filter errors, and clean JS/RN stack traces |
+| **File checksum** | Calculate and compare SHA digests |
+| **Encode & Auth** | Convert Base64, decode JWTs, and generate UUIDs |
+| **URL** | Encode, decode, parse, and send links to the QR generator |
+| **Timestamp** | Convert Unix and ISO dates and view local time |
+| **Regex** | Test patterns with live match highlighting |
+| **Logs & Traces** | Inspect logs and clean up stack traces |
+| **QR code** | Generate and download PNG or SVG codes for text and links locally |
 
 ## Tech stack
 
@@ -119,6 +132,7 @@ public/               Logo, favicons
 1. Create `components/tools/my-tool.tsx` — use `ToolCard`, `ToolTextarea`, `ToolBar`, `EmptyState` from `components/tool-card.tsx`
 2. Register in `lib/tools-registry.ts` (`ToolId` + `TOOLS` entry)
 3. Wire in `components/app-shell.tsx` → `TOOL_COMPONENTS`
+4. Add its Toolbox illustration in `components/tool-art.tsx`
 
 The sidebar, palette, and shortcuts pick it up automatically.
 

@@ -2,11 +2,13 @@
 
 import type { ToolProps } from '@/lib/paste-routing';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Activity, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AlertCircle, Binary, KeyRound, RefreshCw } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
+import { decodeBase64, encodeBase64, uuidV4 } from '@/lib/encoding';
+import { isJwtText } from '@/lib/paste-routing';
 import JsonViewer from '@/components/json-viewer';
 
 type WorkspaceTab = 'base64' | 'jwt' | 'uuid';
@@ -19,15 +21,11 @@ const TABS: { id: WorkspaceTab; label: string }[] = [
 ];
 
 export default function Base64Tool({ initial }: ToolProps) {
-  const [tab, setTab] = useState<WorkspaceTab>('base64');
-  const searchParams = useSearchParams();
-  const requestedTab = searchParams.get('tool');
-
-  useEffect(() => {
-    if (requestedTab === 'jwt' || requestedTab === 'uuid' || requestedTab === 'base64') {
-      setTab(initial?.text ? 'jwt' : requestedTab);
-    }
-  }, [requestedTab, initial]);
+  const requested = useSearchParams().get('tool');
+  const jwtInput = isJwtText(initial?.text ?? '');
+  const start = jwtInput || requested === 'jwt' ? 'jwt' : requested === 'uuid' ? 'uuid' : 'base64';
+  const [tab, setTab] = useState<WorkspaceTab>(start);
+  useEffect(() => { setTab(start); }, [start]);
 
   return (
     <div className="w-full space-y-4">
@@ -38,30 +36,25 @@ export default function Base64Tool({ initial }: ToolProps) {
           </ToolChip>
         ))}
       </div>
-      {tab === 'base64' ? <Base64Panel /> : tab === 'jwt' ? <JwtPanel initial={initial} /> : <UuidPanel />}
+      <Activity mode={tab === 'base64' ? 'visible' : 'hidden'}><Base64Panel initial={jwtInput ? undefined : initial} /></Activity>
+      <Activity mode={tab === 'jwt' ? 'visible' : 'hidden'}><JwtPanel initial={jwtInput ? initial : undefined} /></Activity>
+      <Activity mode={tab === 'uuid' ? 'visible' : 'hidden'}><UuidPanel /></Activity>
     </div>
   );
 }
 
-function Base64Panel() {
-  const [input, setInput] = useState('');
+function Base64Panel({ initial }: ToolProps) {
+  const [input, setInput] = useState(initial?.text ?? '');
   const [mode, setMode] = useState<Base64Mode>('decode');
   const [urlSafe, setUrlSafe] = useState(false);
 
   const { output, error } = useMemo(() => {
-    if (!input.trim()) return { output: '', error: '' };
+    if (!input) return { output: '', error: '' };
     try {
-      if (mode === 'encode') {
-        const encoded = btoa(unescape(encodeURIComponent(input)));
-        const result = urlSafe ? encoded.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : encoded;
-        return { output: result, error: '' };
-      }
-      let value = input.trim();
-      if (urlSafe) value = value.replace(/-/g, '+').replace(/_/g, '/');
-      const padded = value + '='.repeat((4 - (value.length % 4)) % 4);
-      return { output: decodeURIComponent(escape(atob(padded))), error: '' };
+      const output = mode === 'encode' ? encodeBase64(input, urlSafe) : decodeBase64(input, urlSafe);
+      return { output, error: '' };
     } catch {
-      return { output: '', error: 'Invalid Base64 input' };
+      return { output: '', error: 'Enter valid Base64 containing UTF-8 text.' };
     }
   }, [input, mode, urlSafe]);
 
@@ -100,19 +93,13 @@ function Base64Panel() {
   );
 }
 
-function decodeBase64Url(value: string): string {
-  const padded = value + '='.repeat((4 - (value.length % 4)) % 4);
-  const base64 = padded.replace(/-/g, '+').replace(/_/g, '/');
-  return decodeURIComponent(atob(base64).split('').map((character) => `%${(`00${character.charCodeAt(0).toString(16)}`).slice(-2)}`).join(''));
-}
-
 function parseJwt(token: string) {
   const parts = token.trim().replace(/^Bearer\s+/i, '').split('.');
   if (parts.length !== 3) return { error: 'JWT must have 3 parts (header.payload.signature)' };
   try {
     return {
-      header: JSON.parse(decodeBase64Url(parts[0])),
-      payload: JSON.parse(decodeBase64Url(parts[1])),
+      header: JSON.parse(decodeBase64(parts[0], true)),
+      payload: JSON.parse(decodeBase64(parts[1], true)),
       signature: parts[2],
     };
   } catch {
@@ -123,9 +110,15 @@ function parseJwt(token: string) {
 function JwtPanel({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
   const result = useMemo(() => (input.trim() ? parseJwt(input) : null), [input]);
-  const expiry = result && 'payload' in result && result.payload && typeof result.payload === 'object'
-    ? formatExpiry((result.payload as Record<string, unknown>).exp)
-    : null;
+  const exp = result?.payload?.exp;
+  const [now, setNow] = useState(Date.now);
+  const expires = typeof exp === 'number' ? new Date(exp * 1000) : null;
+  const untilExpiry = expires ? expires.getTime() - now : NaN;
+  useEffect(() => {
+    if (!(untilExpiry > 0)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(Math.max(0, exp * 1000 - Date.now()), 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [exp, untilExpiry]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -144,7 +137,7 @@ function JwtPanel({ initial }: ToolProps) {
           <ToolCard className="p-6"><p className="text-sm text-destructive">{result.error}</p></ToolCard>
         ) : result && 'header' in result ? (
           <>
-            {expiry && <div className={`rounded-2xl px-4 py-3 text-xs font-medium ${expiry.expired ? 'bg-destructive/10 text-destructive' : 'bg-accent/10 text-accent'}`}>{expiry.expired ? 'Expired' : 'Valid'} · exp: {expiry.label}</div>}
+            {expires && Number.isFinite(untilExpiry) && <div className={`rounded-2xl px-4 py-3 text-xs font-medium ${untilExpiry <= 0 ? 'bg-destructive/10 text-destructive' : 'bg-accent/10 text-accent'}`}>{untilExpiry <= 0 ? 'Expired' : 'Expires'} · {expires.toLocaleString()} · Signature unverified</div>}
             <ToolCard className="p-6">
               <div className="flex items-center justify-between mb-3"><h3 className="text-sm font-semibold">Header</h3><CopyButton text={JSON.stringify(result.header, null, 2)} size={14} /></div>
               <JsonViewer data={result.header} expandMode="all" />
@@ -166,45 +159,45 @@ function JwtPanel({ initial }: ToolProps) {
   );
 }
 
-function formatExpiry(value: unknown): { label: string; expired: boolean } | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  const date = new Date(value * 1000);
-  if (Number.isNaN(date.getTime())) return null;
-  return { label: date.toLocaleString(), expired: date < new Date() };
-}
-
 function UuidPanel() {
-  const [uuids, setUuids] = useState<string[]>(() => [crypto.randomUUID()]);
-  const [count, setCount] = useState(1);
-
-  const regenerate = () => setUuids(Array.from({ length: count }, () => crypto.randomUUID()));
+  const [uuids, setUuids] = useState<string[]>(() => [uuidV4()]);
+  const [count, setCount] = useState('1');
+  const amount = Number(count);
+  const valid = Number.isInteger(amount) && amount >= 1 && amount <= 50;
+  const regenerate = () => setUuids(Array.from({ length: amount }, () => uuidV4()));
 
   return (
     <div className="max-w-2xl space-y-4">
       <ToolCard>
         <div className="p-6 space-y-4">
-          <div className="flex items-center gap-4">
-            <label className="text-sm text-muted-foreground">Count</label>
+          <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="uuid-count" className="text-sm text-muted-foreground">Count</label>
             <input
+              id="uuid-count"
               type="number"
+              aria-invalid={!valid}
               min={1}
               max={50}
               value={count}
               onChange={(event) => {
-                const next = Number(event.target.value);
-                setCount(Number.isFinite(next) ? Math.min(50, Math.max(1, next)) : 1);
+                const value = event.target.value;
+                const next = Number(value);
+                setCount(value);
+                if (Number.isInteger(next) && next >= 1 && next <= 50) {
+                  setUuids(Array.from({ length: next }, (_, i) => uuids[i] ?? uuidV4()));
+                }
               }}
               className="w-20 px-3 py-1.5 rounded-lg bg-secondary text-sm font-mono focus:outline-none"
             />
-            <button onClick={regenerate} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-medium hover:opacity-90"><RefreshCw size={14} /> Generate</button>
+            <button disabled={!valid} onClick={regenerate} className="disabled:opacity-50 flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-medium hover:opacity-90"><RefreshCw size={14} /> Generate</button>
           </div>
           <div className="space-y-2">
-            {uuids.map((uuid, index) => <div key={`${uuid}-${index}`} className="flex items-center justify-between gap-4 px-4 py-3 rounded-xl bg-secondary/50 font-mono text-sm"><span className="break-all">{uuid}</span><CopyButton text={uuid} size={14} /></div>)}
+            {!valid ? <p role="alert" className="text-sm text-destructive">Enter a whole number from 1 to 50.</p> : uuids.map((uuid, index) => <div key={`${uuid}-${index}`} className="flex items-center justify-between gap-4 px-4 py-3 rounded-xl bg-secondary/50 font-mono text-sm"><span className="break-all">{uuid}</span><CopyButton text={uuid} size={14} /></div>)}
           </div>
         </div>
         <ToolBar>
           <span className="text-xs text-muted-foreground">UUID v4 · cryptographically random</span>
-          {uuids.length > 1 && <CopyButton text={uuids.join('\n')} size={14} title="Copy all" />}
+          {valid && uuids.length > 1 && <CopyButton text={uuids.join('\n')} size={14} title="Copy all" />}
         </ToolBar>
       </ToolCard>
     </div>

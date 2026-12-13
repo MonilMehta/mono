@@ -1,70 +1,23 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ToolCard, ToolBar } from '@/components/tool-card';
+import { QrCode } from 'lucide-react';
+import type { ToolProps } from '@/lib/paste-routing';
+import { ToolCard } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
+import { buildDeepLinks, type LinkType } from '@/lib/deeplink';
 
-type LinkType = 'custom' | 'expo-go' | 'universal';
-
-export default function DeeplinkTool() {
+export default function DeeplinkTool({ openTool }: ToolProps) {
   const [linkType, setLinkType] = useState<LinkType>('custom');
-  const [scheme, setScheme] = useState('myapp');
+  const [schemeInput, setScheme] = useState('myapp');
   const [host, setHost] = useState('127.0.0.1:8081');
   const [path, setPath] = useState('/profile');
   const [params, setParams] = useState('userId=123\nref=email');
-  const [universalDomain, setUniversalDomain] = useState('myapp.com');
+  const [domain, setUniversalDomain] = useState('myapp.com');
 
-  const queryString = useMemo(() => {
-    const pairs = params
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((l) => {
-        const [k, ...rest] = l.split('=');
-        return [k.trim(), rest.join('=').trim()] as [string, string];
-      });
-    const qs = new URLSearchParams();
-    pairs.forEach(([k, v]) => { if (k) qs.set(k, v); });
-    const s = qs.toString();
-    return s ? `?${s}` : '';
-  }, [params]);
-
-  const urls = useMemo(() => {
-    const cleanPath = path.startsWith('/') ? path : `/${path}`;
-    const result: { label: string; url: string }[] = [];
-
-    if (linkType === 'custom' || linkType === 'expo-go') {
-      result.push({
-        label: 'Custom scheme',
-        url: `${scheme}://${cleanPath.replace(/^\//, '')}${queryString}`,
-      });
-    }
-
-    if (linkType === 'expo-go') {
-      const expoPath = cleanPath.startsWith('/--') ? cleanPath : `/--${cleanPath}`;
-      result.push({
-        label: 'Expo Go (dev)',
-        url: `exp://${host}${expoPath}${queryString}`,
-      });
-      result.push({
-        label: 'Expo Go (LAN)',
-        url: `exp://${host}${expoPath}${queryString}`,
-      });
-    }
-
-    if (linkType === 'universal') {
-      result.push({
-        label: 'Universal link',
-        url: `https://${universalDomain}${cleanPath}${queryString}`,
-      });
-      result.push({
-        label: 'App scheme fallback',
-        url: `${scheme}://${cleanPath.replace(/^\//, '')}${queryString}`,
-      });
-    }
-
-    return result;
-  }, [linkType, scheme, host, path, queryString, universalDomain]);
+  const { links: urls, scheme, host: universalDomain, error } = buildDeepLinks(
+    linkType, schemeInput, linkType === 'universal' ? domain : host, path, params,
+  );
 
   const expoConfig = useMemo(() => {
     return JSON.stringify({
@@ -107,14 +60,13 @@ export default function DeeplinkTool() {
 </array>`;
   }, [linkType, universalDomain]);
 
-  const testCommands = useMemo(() => {
-    const url = urls[0]?.url || '';
-    return {
-      ios: `xcrun simctl openurl booted "${url}"`,
-      android: `adb shell am start -W -a android.intent.action.VIEW -d "${url}"`,
-      expo: `npx uri-scheme open "${url}" --ios`,
-    };
-  }, [urls]);
+  // Quote the URL for the local shell and, for adb, the device shell as well.
+  const target = (urls[0]?.url || '').replace(/'/g, '%27');
+  const testCommands = {
+    ios: `xcrun simctl openurl booted '${target}'`,
+    android: `adb shell am start -W -a android.intent.action.VIEW -d '"${target.replace(/[$`\\]/g, '\\$&')}"'`,
+    expo: `npx uri-scheme open '${target}' --ios`,
+  };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -137,17 +89,18 @@ export default function DeeplinkTool() {
           ))}
         </div>
 
-        <Field label="Scheme" value={scheme} onChange={setScheme} placeholder="myapp" />
+        <Field label="Scheme" value={schemeInput} onChange={setScheme} placeholder="myapp" />
         {linkType === 'expo-go' && (
           <Field label="Dev server host" value={host} onChange={setHost} placeholder="127.0.0.1:8081" />
         )}
         {linkType === 'universal' && (
-          <Field label="Domain" value={universalDomain} onChange={setUniversalDomain} placeholder="myapp.com" />
+          <Field label="Domain" value={domain} onChange={setUniversalDomain} placeholder="myapp.com" />
         )}
         <Field label="Path" value={path} onChange={setPath} placeholder="/profile" />
         <div>
           <label className="text-xs text-muted-foreground">Query params (key=value, one per line)</label>
           <textarea
+            aria-label="Query params"
             value={params}
             onChange={(e) => setParams(e.target.value)}
             rows={4}
@@ -158,17 +111,21 @@ export default function DeeplinkTool() {
       </ToolCard>
 
       <div className="space-y-4">
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : <>
         {urls.map((item) => (
-          <ToolCard key={item.label} className="p-4">
+          <ToolCard minHeight="min-h-0" key={item.label} className="p-4">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-muted-foreground">{item.label}</span>
-              <CopyButton text={item.url} size={14} />
+              <div className="flex items-center gap-2">
+                <button className="inline-flex items-center gap-1.5 text-xs text-primary" onClick={() => openTool?.('qr', { text: item.url })}><QrCode size={15} />QR code</button>
+                <CopyButton text={item.url} size={14} />
+              </div>
             </div>
             <p className="text-sm font-mono break-all text-primary">{item.url}</p>
           </ToolCard>
         ))}
 
-        <ToolCard className="p-4">
+        <ToolCard minHeight="min-h-0" className="p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-medium text-muted-foreground">app.json snippet</span>
             <CopyButton text={expoConfig} size={14} />
@@ -176,7 +133,7 @@ export default function DeeplinkTool() {
           <pre className="text-xs font-mono overflow-auto max-h-48 text-foreground/70">{expoConfig}</pre>
         </ToolCard>
 
-        <ToolCard className="p-4">
+        <ToolCard minHeight="min-h-0" className="p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-medium text-muted-foreground">AndroidManifest.xml snippet</span>
             <CopyButton text={androidManifest} size={14} />
@@ -184,7 +141,7 @@ export default function DeeplinkTool() {
           <pre className="text-xs font-mono overflow-auto max-h-48 text-foreground/70">{androidManifest}</pre>
         </ToolCard>
 
-        <ToolCard className="p-4">
+        <ToolCard minHeight="min-h-0" className="p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-medium text-muted-foreground">Info.plist snippet</span>
             <CopyButton text={iosPlist} size={14} />
@@ -193,7 +150,7 @@ export default function DeeplinkTool() {
         </ToolCard>
 
         {iosEntitlements && (
-          <ToolCard className="p-4">
+          <ToolCard minHeight="min-h-0" className="p-4">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-muted-foreground">Entitlements.plist snippet</span>
               <CopyButton text={iosEntitlements} size={14} />
@@ -202,7 +159,7 @@ export default function DeeplinkTool() {
           </ToolCard>
         )}
 
-        <ToolCard className="p-4">
+        <ToolCard minHeight="min-h-0" className="p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-medium text-muted-foreground">Test Commands</span>
           </div>
@@ -221,6 +178,7 @@ export default function DeeplinkTool() {
             </div>
           </div>
         </ToolCard>
+        </>}
       </div>
     </div>
   );
@@ -235,6 +193,7 @@ function Field({
     <div>
       <label className="text-xs text-muted-foreground">{label}</label>
       <input
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}

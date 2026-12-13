@@ -17,25 +17,23 @@ export interface ParsedStack {
 const FRAME_RE =
   /^\s*at\s+(?:(.+?)\s+\()?((?:https?:\/\/|file:\/\/|webpack:\/\/|\/|\w:)[^)\s]+?)(?::(\d+))?(?::(\d+))?\)?\s*$/;
 
-const RN_FRAME_RE = /^\s*at\s+(.+?)\s+\((.+?):(\d+):(\d+)\)\s*$/;
+const RN_FRAME_RE = /^\s*at\s+(?:(.+?)\s+\()?(.+?):(\d+):(\d+)\)?\s*$/;
 
 function classify(file: string | null): Pick<StackFrame, 'isApp' | 'isNodeModules' | 'isNative'> {
   if (!file) return { isApp: false, isNodeModules: false, isNative: true };
   const f = file.toLowerCase();
-  if (f.includes('node_modules') || f.includes('node:internal') || f.includes('native')) {
-    return { isApp: false, isNodeModules: f.includes('node_modules'), isNative: !f.includes('node_modules') };
-  }
-  if (f === '<anonymous>' || f.startsWith('native ')) {
+  if (f.includes('node_modules')) return { isApp: false, isNodeModules: true, isNative: false };
+  if (f.startsWith('node:') || f === '<anonymous>' || f === 'native' || f.startsWith('native ')) {
     return { isApp: false, isNodeModules: false, isNative: true };
   }
   return { isApp: true, isNodeModules: false, isNative: false };
 }
 
 function parseFrame(line: string): StackFrame | null {
-  const trimmed = line.trimEnd();
+  const trimmed = line.trim();
   if (!/^\s*at\s+/.test(trimmed) && !trimmed.includes(':')) return null;
 
-  let m = trimmed.match(FRAME_RE) || trimmed.match(RN_FRAME_RE);
+  const m = trimmed.match(FRAME_RE) || trimmed.match(RN_FRAME_RE);
   if (!m) {
     // Chrome: "function@file:line:col" or bare "file:line:col"
     const alt = trimmed.match(/^(?:(.+)@)?(.+):(\d+):(\d+)$/);
@@ -88,15 +86,16 @@ export function parseStackTrace(text: string): ParsedStack {
   };
 }
 
-export function formatCleanStack(parsed: ParsedStack, appOnly: boolean): string {
+export function formatCleanStack(parsed: ParsedStack, appOnly: boolean, compact = false): string {
   const frames = appOnly ? parsed.frames.filter((f) => f.isApp) : parsed.frames;
   const body = frames
     .map((f) => {
       const loc = f.file
         ? `${f.file}${f.line != null ? `:${f.line}` : ''}${f.column != null ? `:${f.column}` : ''}`
         : '<unknown>';
+      if (compact) return loc;
       return f.functionName ? `  at ${f.functionName} (${loc})` : `  at ${loc}`;
     })
     .join('\n');
-  return `${parsed.errorMessage}\n${body}`;
+  return body ? `${parsed.errorMessage}\n${body}` : parsed.errorMessage;
 }

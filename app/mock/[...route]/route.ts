@@ -1,4 +1,4 @@
-import { type MockMethod } from '@/lib/mock-api';
+import { hasMockBody, type MockMethod } from '@/lib/mock-api';
 import { getStoredMock } from '@/lib/mock-api-store';
 
 const CORS_HEADERS = {
@@ -23,7 +23,7 @@ async function handle(request: Request, method: MockMethod) {
       return Response.json({ error: 'Mock endpoint not found or expired.' }, { status: 404, headers: CORS_HEADERS });
     }
     const { status, body } = config.responses[method];
-    if (status === 204 || status === 205 || status === 304) {
+    if (!hasMockBody(status)) {
       return new Response(null, { status, headers: CORS_HEADERS });
     }
     return Response.json(body, { status, headers: CORS_HEADERS });

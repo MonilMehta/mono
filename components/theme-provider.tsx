@@ -1,50 +1,59 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { getCardShadow } from '@/lib/theme';
+import { Moon, Sun } from 'lucide-react';
+import { SYSTEM_DARK, THEME_KEY } from '@/lib/theme';
 
-const THEME_KEY = 'mono-theme';
+type Theme = 'dark' | 'light' | 'system';
 
-interface ThemeContextValue {
-  isDark: boolean;
-  toggleTheme: () => void;
-  cardShadow: string;
-}
-
-const ThemeContext = createContext<ThemeContextValue>({
+const ThemeContext = createContext({
+  theme: 'system' as Theme,
   isDark: false,
+  changeTheme: (_theme: Theme) => {},
   toggleTheme: () => {},
-  cardShadow: '',
 });
 
-function applyTheme(isDark: boolean) {
-  document.documentElement.classList.toggle('dark', isDark);
-  document.documentElement.classList.toggle('light', !isDark);
-}
-
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [isDark, setIsDark] = useState(false);
-  const [hasMounted, setHasMounted] = useState(false);
+  const [theme, setTheme] = useState<Theme>();
+  const [systemDark, setSystemDark] = useState(false);
+  const isDark = theme === 'system' ? systemDark : theme === 'dark';
 
   useEffect(() => {
-    const savedTheme = window.localStorage.getItem(THEME_KEY);
-    const dark = savedTheme === 'dark';
-    setIsDark(dark);
-    applyTheme(dark);
-    setHasMounted(true);
+    const media = window.matchMedia(SYSTEM_DARK);
+    const syncSystem = () => setSystemDark(media.matches);
+    function syncTheme() {
+      try {
+        const saved = localStorage.getItem(THEME_KEY);
+        setTheme(saved === 'light' || saved === 'dark' ? saved : 'system');
+      } catch { setTheme('system'); }
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === THEME_KEY || event.key === null) syncTheme();
+    };
+    syncTheme();
+    syncSystem();
+    media.addEventListener('change', syncSystem);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      media.removeEventListener('change', syncSystem);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
-  const toggleTheme = () => {
-    setIsDark((prev) => {
-      const next = !prev;
-      applyTheme(next);
-      window.localStorage.setItem(THEME_KEY, next ? 'dark' : 'light');
-      return next;
-    });
-  };
+  useEffect(() => {
+    // The inline layout script sets the initial scheme before hydration.
+    if (!theme) return;
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.classList.toggle('light', !isDark);
+  }, [theme, isDark]);
+
+  function changeTheme(next: Theme) {
+    setTheme(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* Session only. */ }
+  }
 
   return (
-    <ThemeContext.Provider value={{ isDark: hasMounted && isDark, toggleTheme, cardShadow: getCardShadow(hasMounted && isDark) }}>
+    <ThemeContext.Provider value={{ theme: theme ?? 'system', isDark, changeTheme, toggleTheme: () => changeTheme(isDark ? 'light' : 'dark') }}>
       {children}
     </ThemeContext.Provider>
   );
@@ -52,4 +61,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 export function useTheme() {
   return useContext(ThemeContext);
+}
+
+export function ThemePicker() {
+  const { isDark, toggleTheme } = useTheme();
+  const title = isDark ? 'Switch to light mode' : 'Switch to dark mode';
+  return (
+    <button className="sidebar-icon-button theme-toggle" aria-label={title} title={title} onClick={toggleTheme}>
+      {isDark ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
+  );
 }

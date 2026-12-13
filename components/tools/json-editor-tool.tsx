@@ -1,135 +1,225 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Braces, Download, Upload } from 'lucide-react';
-import { useTheme } from '@/components/theme-provider';
-import JsonViewer from '@/components/json-viewer';
-import JsonCodeEditor from '@/components/tools/json-code-editor';
-import { CopyButton } from '@/components/copy-button';
+import { FileJson, Plus, Redo2, Search, Undo2, X } from 'lucide-react';
+import { diffLines } from 'diff';
 import { EditorView } from '@codemirror/view';
 import { jsonLanguage } from '@codemirror/lang-json';
 import { foldAll, unfoldAll } from '@codemirror/language';
 import { openSearchPanel, gotoLine } from '@codemirror/search';
+import { undo, redo } from '@codemirror/commands';
+import { useTheme } from '@/components/theme-provider';
+import JsonViewer from '@/components/json-viewer';
+import { CopyButton } from '@/components/copy-button';
 import type { ToolProps } from '@/lib/paste-routing';
-import { parseJson } from '@/lib/json-utils';
+import { formatJsonPathSegment, formatJsonSource, parseJson } from '@/lib/json-utils';
+import JsonCodeEditor from './json-code-editor';
+import { JsonHeader, jumpToError, PREVIEW_LIMIT } from './json-workspace';
+import styles from './json-workspace.module.css';
 
 const SAMPLE = '{\n  "name": "My project",\n  "enabled": true,\n  "items": [\n    { "id": 1, "label": "First item" }\n  ]\n}';
-const PREVIEW_LIMIT = 1_000_000;
+const OUTLINE_LIMIT = 2000;
+type Draft = { id: number; name: string; original: string; text: string };
+type Panel = 'Outline' | 'Changes' | 'Tree' | null;
+type Entry = { path: string; from: number; to: number; depth: number; value: string };
+
+function outline(text: string) {
+  const root = jsonLanguage.parser.parse(text).topNode;
+  const entries: Entry[] = [];
+  function visit(node: typeof root, path: string, depth: number) {
+    if (depth > 80 || entries.length >= OUTLINE_LIMIT) return;
+    const container = node.name === 'Object' || node.name === 'Array';
+    entries.push({ path, depth, from: node.from, to: node.to,
+      value: container ? node.name : text.slice(node.from, Math.min(node.to, node.from + 80)) });
+    if (!container) return;
+    let index = 0;
+    for (let child = node.firstChild; child && entries.length < OUTLINE_LIMIT; child = child.nextSibling) {
+      if (child.name === 'Property' && child.firstChild && child.lastChild) {
+        const key = JSON.parse(text.slice(child.firstChild.from, child.firstChild.to)) as string;
+        visit(child.lastChild, formatJsonPathSegment(path, key), depth + 1);
+      } else if (node.name === 'Array' && !['[', ']', ','].includes(child.name)) {
+        visit(child, formatJsonPathSegment(path, index++), depth + 1);
+      }
+    }
+  }
+  if (root.firstChild) visit(root.firstChild, '$', 0);
+  return entries;
+}
+
+function Changes({ original, text }: Pick<Draft, 'original' | 'text'>) {
+  const changes = useMemo(() => diffLines(original, text, { timeout: 80, maxEditLength: 4000 }), [original, text]);
+  if (!changes) return <p>Too many changes for a live comparison.</p>;
+  if (text === original) return <p>Edits will appear here as you make them.</p>;
+  return <pre>{changes.map((chunk, i) => chunk.added ? <ins key={i}>{chunk.value}</ins>
+    : chunk.removed ? <del key={i}>{chunk.value}</del> : chunk.value)}</pre>;
+}
+
+function draft(id: number, text = '', name = id === 1 ? 'untitled.json' : `untitled-${id}.json`): Draft {
+  return { id, name, text, original: text };
+}
 
 export default function JsonEditorTool({ initial, openTool }: ToolProps) {
-  const [text, setText] = useState(initial?.text ?? '');
+  const [docs, setDocs] = useState(() => [draft(1, initial?.text, initial?.name)]);
+  const [active, setActive] = useState(1);
+  const nextID = useRef(2);
+  const lastInput = useRef(initial);
   const [indent, setIndent] = useState(2);
-  const editor = useRef<EditorView | null>(null);
-  const [checkedText, setCheckedText] = useState('');
-  const [filename, setFilename] = useState(initial?.name ?? 'untitled.json');
-  const [fileError, setFileError] = useState('');
-  const [showTree, setShowTree] = useState(true);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [checked, setChecked] = useState('');
+  const [position, setPosition] = useState(0);
+  const [message, setMessage] = useState('');
   const { isDark } = useTheme();
+  const activeTab = useRef<HTMLButtonElement>(null);
+  const views = useRef(new Map<number, { current: EditorView | null }>());
+  const current = docs.find(doc => doc.id === active)!;
+  const { name, text, original } = current;
+  const editor = () => views.current.get(active)?.current;
+
+  function add(value = '', filename?: string) {
+    const next = draft(nextID.current++, value, filename);
+    setDocs(list => [...list, next]);
+    setActive(next.id);
+  }
 
   useEffect(() => {
-    const timer = setTimeout(() => setCheckedText(text), 350);
+    if (!initial || initial === lastInput.current) return;
+    lastInput.current = initial;
+    add(initial.text, initial.name);
+  }, [initial]);
+
+  function close(doc: Draft) {
+    if (doc.text !== doc.original && !window.confirm(`Discard changes to ${doc.name}?`)) return;
+    const index = docs.indexOf(doc);
+    const next = docs.filter(item => item !== doc);
+    views.current.delete(doc.id);
+    setDocs(next);
+    if (doc.id === active) setActive(next[Math.min(index, next.length - 1)].id);
+  }
+
+  function write(id: number, value: string) {
+    if (id === active) setMessage('');
+    setDocs(list => list.map(doc => doc.id === id && doc.text !== value ? { ...doc, text: value } : doc));
+  }
+
+  useEffect(() => {
+    activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    setPosition(views.current.get(active)?.current?.state.selection.main.head ?? 0);
+    setMessage('');
+  }, [active]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setChecked(text), 220);
     return () => clearTimeout(timer);
   }, [text]);
 
-  const result = useMemo(() => checkedText.trim() ? parseJson(checkedText) : null, [checkedText]);
-  const pending = text !== checkedText;
-  const errorOffset = useMemo(() => {
-    if (!result || result.ok) return undefined;
-    if (result.error.line && editor.current) {
-      const doc = editor.current.state.doc;
-      const line = doc.line(Math.min(result.error.line, doc.lines));
-      return Math.min(line.to, line.from + (result.error.column ?? 1) - 1);
-    }
-    if (checkedText.length > PREVIEW_LIMIT) return undefined;
-    // Some engines report the unexpected token without its position.
-    const cursor = jsonLanguage.parser.parse(checkedText).cursor();
-    do { if (cursor.type.isError) return cursor.from; } while (cursor.next());
-    return undefined;
-  }, [checkedText, result]);
-  const format = (indent: number) => {
-    const parsed = parseJson(text);
-    if (parsed.ok) setText(JSON.stringify(parsed.data, null, indent));
-    else setCheckedText(text);
-  };
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const result = useMemo(() => {
+    if (!checked.trim()) return null;
+    if (checked.length > PREVIEW_LIMIT) return { ...parseJson(checked), warning: '' };
+    const info = formatJsonSource(checked, 0);
+    return { ...info, warning: info.ok ? info.warning : '' };
+  }, [checked]);
+  const pending = checked !== text;
+  const preview = text.length <= PREVIEW_LIMIT;
+  const entries = useMemo(() => panel === 'Outline' && result?.ok && checked.length <= PREVIEW_LIMIT
+    ? outline(checked) : [], [panel, checked, result]);
+  const selected = entries.findLast(entry => entry.from <= position && entry.to >= position);
 
-  return (
-    <div className="space-y-5">
-      <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" onChange={async (event) => {
-        const file = event.target.files?.[0];
-        event.target.value = '';
-        if (!file) return;
-        try {
-          const contents = await file.text();
-          setText(contents);
-          setFilename(file.name);
-          setFileError('');
-        } catch {
-          setFileError('Could not read this file. Your current text is unchanged.');
-        }
-      }} />
-      <div className="workspace-masthead">
-        <div>
-          <h1 className="text-[26px] font-semibold tracking-tight">JSON Editor</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Edit the source and inspect the live tree side by side.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button className="json-action" onClick={() => openTool?.('json', { text, name: filename })}>Open in formatter ↗</button>
-          <button onClick={() => fileRef.current?.click()} className="gum-button inline-flex min-h-10 items-center gap-2 px-4 text-sm"><Upload size={15} /> Open</button>
-          <button onClick={download} disabled={!text} className="gum-button inline-flex min-h-10 items-center gap-2 px-4 text-sm disabled:opacity-40"><Download size={15} /> Download</button>
-        </div>
+  function jump(entry: Entry) {
+    const cm = editor();
+    if (!cm || pending) return;
+    cm.dispatch({ selection: { anchor: entry.from, head: entry.to }, effects: EditorView.scrollIntoView(entry.from, { y: 'center' }) });
+    cm.focus();
+  }
+
+  function command(fn: (cm: EditorView) => boolean) {
+    const cm = editor();
+    if (cm) { fn(cm); cm.focus(); }
+  }
+
+  function format(spaces: number) {
+    const formatted = formatJsonSource(text, spaces);
+    if (formatted.ok) write(active, formatted.text);
+    else { setChecked(text); setMessage(formatted.error.message); }
+  }
+
+  return <>
+    <JsonHeader title="JSON Editor" filename={name} text={text} onOpen={add} />
+    <div className={styles.panel}>
+      <div className={styles.tabs} role="group" aria-label="Open documents">
+        {docs.map(doc => <div key={doc.id}>
+          <button ref={doc === current ? activeTab : undefined} aria-pressed={doc === current} onClick={() => setActive(doc.id)} title={doc.name}>
+            <FileJson size={14}/><span>{doc.name}</span>{doc.text !== doc.original && ' •'}
+          </button>
+          {docs.length > 1 && <button title="Close tab" aria-label={`Close ${doc.name}`} onClick={() => close(doc)}><X size={13}/></button>}
+        </div>)}
+        <button className={styles.new} title="New document" aria-label="New document" onClick={() => add()}><Plus size={16} /></button>
       </div>
-      {fileError && <p role="alert" className="text-sm text-destructive">{fileError}</p>}
-      <div className="surface-panel overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-secondary/35 px-4 py-3">
-          <div className="flex items-center gap-2 text-sm font-medium"><Braces size={16} /> {filename}</div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Indentation" value={indent} onChange={event => setIndent(Number(event.target.value))} className="json-select"><option value={2}>2 spaces</option><option value={4}>4 spaces</option></select>
-            <button onClick={() => format(indent)} disabled={!text} className="gum-button px-3 py-2 text-xs disabled:opacity-40">Format</button>
-            <button onClick={() => format(0)} disabled={!text} className="gum-button px-3 py-2 text-xs disabled:opacity-40">Minify</button>
-            <button onClick={() => setShowTree(!showTree)} aria-pressed={showTree} className="gum-button px-3 py-2 text-xs">{showTree ? 'Hide tree' : 'Show tree'}</button>
-            <CopyButton text={text} title="Copy JSON" label="Copy" className="inline-flex items-center gap-2 text-xs" />
-          </div>
-        </div>
-        <div className={`grid ${showTree ? 'lg:grid-cols-2' : ''}`}>
-          <div className="flex min-w-0 flex-col">
-            <div className="flex items-center justify-between border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><span>Source</span>{!text && <button className="normal-case tracking-normal text-primary" onClick={() => setText(SAMPLE)}>Try a sample</button>}</div>
-            <div className="editor-commands">
-              <button onClick={() => editor.current && openSearchPanel(editor.current)}>Find / replace</button>
-              <button onClick={() => editor.current && gotoLine(editor.current)}>Go to line</button>
-              <button onClick={() => editor.current && foldAll(editor.current)}>Fold all</button>
-              <button onClick={() => editor.current && unfoldAll(editor.current)}>Unfold all</button>
-            </div>
-            <div className="relative h-[calc(100dvh-320px)] min-h-[440px] resize-y overflow-hidden bg-card">
-              <JsonCodeEditor editor={editor} value={text} onChange={setText} isDark={isDark} />
-            </div>
-          </div>
-          {showTree && <div className="min-w-0 border-t border-border lg:border-l lg:border-t-0">
-            <div className="border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Live tree</div>
-            <div className="max-h-[calc(100dvh-260px)] min-h-[440px] overflow-auto p-5 font-mono text-sm leading-7">
-              {!text.trim() ? <p className="font-sans text-sm text-muted-foreground">Your JSON will appear here as you type.</p> : pending ? <p className="font-sans text-sm text-muted-foreground">Checking JSON…</p> : !result?.ok ? <p className="font-sans text-sm text-muted-foreground">Fix the JSON to see its tree.</p> : text.length > PREVIEW_LIMIT ? <p className="font-sans text-sm text-muted-foreground">Tree preview is paused for large documents. You can still edit, format, copy, and download.</p> : <JsonViewer data={result.data} />}
-            </div>
-          </div>}
-        </div>
-        <div role="status" className={`border-t border-border px-4 py-3 text-xs ${result && !result.ok && !pending ? 'text-destructive' : 'text-muted-foreground'}`}>
-          {!text.trim() ? 'Changes are not saved automatically. Download your JSON to keep it.' : pending ? 'Checking JSON…' : result?.ok ? `Valid JSON · ${text.length.toLocaleString()} characters` : result?.error.message}
-          {!pending && errorOffset !== undefined && <button className="ml-2 underline" onClick={() => {
-            const view = editor.current;
-            if (!view) return;
-            const pos = Math.min(errorOffset, view.state.doc.length);
-            view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
-            view.focus();
-          }}>Go to error</button>}
-        </div>
+      <div className={styles.toolbar}>
+        <button title="Undo" aria-label="Undo" onClick={() => command(undo)}><Undo2 size={15}/></button>
+        <button title="Redo" aria-label="Redo" onClick={() => command(redo)}><Redo2 size={15}/></button>
+        <button title="Find and replace" onClick={() => command(openSearchPanel)}><Search size={14}/>Find</button>
+        <button onClick={() => format(indent)} disabled={!text.trim()}>Format</button>
+        {(['Outline','Changes'] as const).map(p => <button key={p} aria-pressed={panel === p} onClick={() => setPanel(panel === p ? null : p)}>{p}</button>)}
+        <select className={styles.more} aria-label="More editor actions" value="" onChange={event => {
+          switch (event.target.value) {
+            case 'tree': setPanel(panel === 'Tree' ? null : 'Tree'); break;
+            case 'goto': command(gotoLine); break;
+            case 'fold': command(foldAll); break;
+            case 'unfold': command(unfoldAll); break;
+            case 'minify': format(0); break;
+            case 'indent': {
+              const spaces = indent === 2 ? 4 : 2;
+              setIndent(spaces);
+              if (text.trim()) format(spaces);
+              break;
+            }
+            case 'restore': write(active, original); break;
+            case 'formatter': openTool?.('json', { text, name }); break;
+          }
+        }}>
+          <option value="">More…</option>
+          <option value="tree">{panel === 'Tree' ? 'Hide' : 'Show'} live tree</option>
+          <option value="goto">Go to line</option><option value="fold">Fold all</option><option value="unfold">Unfold all</option>
+          <option value="minify" disabled={!text.trim()}>Minify</option>
+          <option value="indent">Use {indent === 2 ? 4 : 2} spaces</option>
+          <option value="restore" disabled={original === text}>Restore initial text</option>
+          <option value="formatter">Inspect in Formatter</option>
+        </select>
+      </div>
+      <div className={styles.split}>
+        {docs.map(doc => {
+          let ref = views.current.get(doc.id);
+          if (!ref) { ref = { current: null }; views.current.set(doc.id, ref); }
+          return <div className={styles.code} key={doc.id} hidden={doc !== current}>
+            <JsonCodeEditor editor={ref} value={doc.text} isDark={isDark} onChange={value => write(doc.id, value)}
+              onCursor={doc === current ? setPosition : undefined} />
+          </div>;
+        })}
+        {panel && <aside className={styles.side}>
+          <header>{panel}<button aria-label="Close panel" onClick={() => setPanel(null)}><X size={15}/></button></header>
+          {!preview ? <p>Preview is paused for large documents. Editing, formatting and download remain available.</p> :
+            panel === 'Changes' ? <Changes original={original} text={text} /> :
+            pending ? <p>Checking JSON…</p> : !result?.ok ? <p>{text ? 'Fix the syntax to browse this document.' : 'Start typing or paste JSON here.'}</p> :
+            panel === 'Tree' ? result.warning ? <p>{result.warning}. Use Outline to see every value.</p> :
+              <div className="px-4 font-mono text-sm leading-7"><JsonViewer data={result.data} /></div> :
+              <>
+                {entries.map(entry => <button key={entry.from} title={entry.path} aria-pressed={entry === selected}
+                  style={{ paddingLeft: 10 + Math.min(5, entry.depth) * 10 }} onClick={() => jump(entry)}>
+                  {entry.path}<small>{entry.value}</small>
+                </button>)}
+                {entries.length >= OUTLINE_LIMIT && <p>Showing the first {OUTLINE_LIMIT} entries.</p>}
+              </>}
+        </aside>}
+      </div>
+      <div className={styles.status} role="status">
+        {!text.trim() ? <button onClick={() => write(active, SAMPLE)}>Try a sample</button> :
+          pending ? 'Checking JSON…' : result && !result.ok ? <>
+            <span className={styles.error}>{result.error.message}</span>
+            <button onClick={() => { const cm = editor(); if (cm) jumpToError(cm, result.error); }}>Go to error</button>
+          </> : <span>{message || result?.warning || 'Valid JSON'} · {text.length.toLocaleString()} characters</span>}
+        {selected && !pending && <CopyButton text={selected.path} label={selected.path} size={13} title="Copy path" />}
+        <span>Tabs last until reload. Download to keep changes.</span>
       </div>
     </div>
-  );
+  </>;
 }

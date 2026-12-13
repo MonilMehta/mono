@@ -7,9 +7,9 @@ import { Table2 } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
 import { CodeHighlight } from '@/components/code-highlight';
+import { formatJsonSource } from '@/lib/json-utils';
 import {
   csvToJson,
-  detectDelimiter,
   jsonToCsv,
   jsonToMarkdownTable,
   type Delimiter,
@@ -19,18 +19,20 @@ type Mode = 'csv-to-json' | 'json-to-csv' | 'json-to-md';
 
 export default function CsvTool({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
-  const [mode, setMode] = useState<Mode>('csv-to-json');
+  const [mode, setMode] = useState<Mode>(() => /^\s*[\[{]/.test(input) ? 'json-to-csv' : 'csv-to-json');
   const [delimiter, setDelimiter] = useState<Delimiter | 'auto'>('auto');
 
   const result = useMemo(() => {
     if (!input.trim()) return { ok: true as const, text: '', error: null as string | null };
     try {
       if (mode === 'csv-to-json') {
-        const delim = delimiter === 'auto' ? detectDelimiter(input) : delimiter;
-        const data = csvToJson(input, delim);
+        const data = csvToJson(input, delimiter === 'auto' ? undefined : delimiter);
         return { ok: true as const, text: JSON.stringify(data, null, 2), error: null };
       }
-      const parsed = JSON.parse(input);
+      const source = formatJsonSource(input, 0);
+      if (!source.ok) throw new Error(source.error.message);
+      if (source.warning) throw new Error('Use unique keys and quote high-precision numbers to export without losing values.');
+      const parsed = source.data;
       if (mode === 'json-to-csv') {
         const delim = delimiter === 'auto' ? ',' : delimiter;
         return { ok: true as const, text: jsonToCsv(parsed, delim), error: null };
@@ -57,11 +59,12 @@ export default function CsvTool({ initial }: ToolProps) {
         ))}
         {mode !== 'json-to-md' && (
           <select
+            aria-label="Delimiter"
             value={delimiter}
             onChange={(e) => setDelimiter(e.target.value as Delimiter | 'auto')}
             className="ml-auto px-3 h-8 rounded-lg bg-secondary/60 text-xs border border-border/40 focus:outline-none"
           >
-            <option value="auto">Delimiter: auto</option>
+            <option value="auto">{mode === 'csv-to-json' ? 'Delimiter: auto' : 'Default (comma)'}</option>
             <option value=",">Comma (,)</option>
             <option value={"\t"}>Tab (TSV)</option>
             <option value=";">Semicolon (;)</option>
@@ -97,7 +100,7 @@ export default function CsvTool({ initial }: ToolProps) {
 
         <ToolCard minHeight="min-h-80">
           {result.error ? (
-            <div className="flex-1 p-5 text-sm text-destructive font-mono">{result.error}</div>
+            <div role="alert" className="flex-1 p-5 text-sm text-destructive font-mono">{result.error}</div>
           ) : result.text ? (
             <CodeHighlight
               code={result.text}
@@ -107,15 +110,15 @@ export default function CsvTool({ initial }: ToolProps) {
           ) : (
             <EmptyState
               icon={Table2}
-              title="Output ready when you are"
-              description="Paste data on the left to convert between CSV, JSON, and Markdown."
+              title={input.trim() ? 'No columns to export' : 'Output ready when you are'}
+              description={input.trim() ? 'Add a record with at least one field.' : 'Paste data on the left to convert between CSV, JSON, and Markdown.'}
             />
           )}
           <ToolBar>
             <span className="text-xs text-muted-foreground">
               {result.ok && result.text
                 ? `${result.text.split('\n').length} lines`
-                : 'Waiting for input'}
+                : result.error ? 'Check the input' : input.trim() ? 'No output' : 'Waiting for input'}
             </span>
             {result.ok && result.text && <CopyButton text={result.text} size={14} />}
           </ToolBar>

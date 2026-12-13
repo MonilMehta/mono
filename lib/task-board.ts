@@ -1,4 +1,6 @@
-export type BoardPosition = { x: number; y: number };
+// New cards follow the grid until a drag or arrow key saves a free position.
+// A record without a slot is always treated as a user placement.
+export type BoardPosition = { x: number; y: number; slot?: number };
 
 export const BOARD_CARD_WIDTH = 250;
 const BOARD_MARGIN = 28;
@@ -9,10 +11,17 @@ export function nextBoardLayer(items: readonly { boardLayer?: number }[]) {
 
 export function boardPlacement(index: number, width: number, saved?: BoardPosition) {
   const available = Math.max(0, width - BOARD_CARD_WIDTH - BOARD_MARGIN * 2);
-  const columns = Math.max(1, Math.floor((width - BOARD_MARGIN * 2 + 28) / (BOARD_CARD_WIDTH + 28)));
-  const x = saved?.x ?? Math.min(available, (index % columns) * 278) / Math.max(1, available);
-  const y = saved?.y ?? 64 + Math.floor(index / columns) * 310 + [0, 48, 12][index % 3];
-  return { left: BOARD_MARGIN + Math.max(0, Math.min(1, x)) * available, top: Math.max(52, y) };
+  if (saved && saved.slot === undefined) {
+    return { left: BOARD_MARGIN + Math.max(0, Math.min(1, saved.x)) * available, top: Math.max(52, saved.y) };
+  }
+  const stride = BOARD_CARD_WIDTH + BOARD_MARGIN;
+  const columns = Math.max(1, Math.floor((width - BOARD_MARGIN) / stride));
+  const slot = saved?.slot ?? index;
+  const column = slot % columns;
+  return {
+    left: BOARD_MARGIN + column * stride,
+    top: 64 + Math.floor(slot / columns) * 310 + [0, 48, 12][column % 3],
+  };
 }
 
 export function boardPosition(x: number, y: number, width: number, height: number, cardHeight: number): BoardPosition {

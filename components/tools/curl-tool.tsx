@@ -2,7 +2,7 @@
 
 import type { ToolProps } from '@/lib/paste-routing';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Code2, LoaderCircle, Play, Square, Terminal } from 'lucide-react';
 import { CodeHighlight } from '@/components/code-highlight';
 import { CopyButton } from '@/components/copy-button';
@@ -62,6 +62,7 @@ export default function CurlTool({ initial }: ToolProps) {
   const [clientResponse, setClientResponse] = useState<ClientResponse | null>(null);
   const [responseView, setResponseView] = useState<ResponseView>('body');
   const requestControllerRef = useRef<AbortController | null>(null);
+  useEffect(() => () => requestControllerRef.current?.abort(), []);
 
   const parsedResult = useMemo(() => {
     if (!input.trim()) return { parsed: null, error: null as string | null };
@@ -87,13 +88,16 @@ export default function CurlTool({ initial }: ToolProps) {
   }, [parsedResult]);
 
   function updateInput(value: string) {
+    requestControllerRef.current?.abort();
+    requestControllerRef.current = null;
+    setSending(false);
     setInput(value);
     setClientError('');
     setClientResponse(null);
   }
 
   async function sendRequest() {
-    if (!browserRequest.request) return;
+    if (!browserRequest.request || sending) return;
     setSending(true);
     setClientError('');
     setClientResponse(null);
@@ -104,6 +108,7 @@ export default function CurlTool({ initial }: ToolProps) {
     try {
       const response = await fetch(browserRequest.request.url, { ...browserRequest.request.init, signal: controller.signal });
       const rawBody = await response.text();
+      controller.signal.throwIfAborted();
       let body = rawBody;
       try {
         body = JSON.stringify(JSON.parse(rawBody), null, 2);
@@ -119,6 +124,7 @@ export default function CurlTool({ initial }: ToolProps) {
         headers: Array.from(response.headers.entries()),
       });
     } catch (error) {
+      if (controller !== requestControllerRef.current) return;
       if (controller.signal.aborted) {
         setClientError('Request cancelled.');
       } else {
@@ -128,8 +134,10 @@ export default function CurlTool({ initial }: ToolProps) {
           : message);
       }
     } finally {
-      requestControllerRef.current = null;
-      setSending(false);
+      if (controller === requestControllerRef.current) {
+        requestControllerRef.current = null;
+        setSending(false);
+      }
     }
   }
 
@@ -258,6 +266,7 @@ function ResponseCard({ sending, error, response, view, onView }: {
   view: ResponseView;
   onView: (view: ResponseView) => void;
 }) {
+  const copyText = view === 'body' ? response?.body : response?.headers.map(([key, value]) => `${key}: ${value}`).join('\n');
   return (
     <ToolCard minHeight="min-h-[560px]">
       <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
@@ -271,7 +280,7 @@ function ResponseCard({ sending, error, response, view, onView }: {
               <ToolChip active={view === 'body'} onClick={() => onView('body')}>Body</ToolChip>
               <ToolChip active={view === 'headers'} onClick={() => onView('headers')}>Headers</ToolChip>
             </div>
-            {response.body && <CopyButton text={response.body} label="Copy" size={14} className="inline-flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-[12px] font-semibold hover:bg-secondary" title="Copy response body" />}
+            {copyText && <CopyButton key={view} text={copyText} label="Copy" size={14} className="inline-flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-[12px] font-semibold hover:bg-secondary" title={`Copy response ${view}`} />}
           </div>
         )}
       </div>

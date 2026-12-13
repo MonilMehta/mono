@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { ChevronRight, Copy, Check, Trash2 } from 'lucide-react';
+import { formatJsonPathSegment } from '@/lib/json-utils';
 import { HighlightedText } from '@/components/highlighted-text';
 
 const ARRAY_PAGE_SIZE = 100;
@@ -46,14 +47,6 @@ function subtreeMatches(value: unknown, name: string | undefined, query: string)
   return false;
 }
 
-function buildPath(parentPath: string, name: string | undefined): string {
-  if (!name) return parentPath || '$';
-  if (parentPath === '$' || parentPath === '') {
-    return /^\d+$/.test(name) ? `$.[${name}]` : `$.${name}`;
-  }
-  return /^\d+$/.test(name) ? `${parentPath}[${name}]` : `${parentPath}.${name}`;
-}
-
 interface JsonViewerProps {
   data: unknown;
   searchQuery?: string;
@@ -86,7 +79,7 @@ interface JsonNodeProps {
   name?: string;
 }
 
-const JsonNode: React.FC<JsonNodeProps> = ({ value, path, depth, name }) => {
+const JsonNode: React.FC<JsonNodeProps> = ({ value, path: nodePath, depth, name }) => {
   const { searchQuery, expandMode, copiedPath, setCopiedPath, onDelete } = useContext(TreeContext);
   const hasSearch = searchQuery.trim().length > 0;
   const shouldAutoExpand = hasSearch && subtreeMatches(value, name, searchQuery);
@@ -117,7 +110,7 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path, depth, name }) => {
     [setCopiedPath]
   );
 
-  const nodePath = buildPath(path === '$' && name ? '$' : path, name);
+  const [showFull, setShowFull] = useState(false);
   const canDelete = Boolean(onDelete && nodePath !== '$');
 
   const PathActions = ({ copyValue, isObject }: { copyValue: unknown, isObject?: boolean }) => (
@@ -164,12 +157,12 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path, depth, name }) => {
   if (value === null) {
     return (
       <span className="text-xs group inline-flex items-center hover:bg-secondary/40 rounded-md px-1 -mx-1 transition-colors" title={nodePath}>
-        {name && (
+        {name !== undefined && (
           <span className="text-foreground/90 font-semibold">
-            <HighlightedText text={name} query={searchQuery} />:
+            <HighlightedText text={name || '""'} query={searchQuery} />:
           </span>
         )}
-        <span className="text-muted-foreground/60 italic ml-1">null</span>
+        <span className="text-muted-foreground/60 italic ml-1"><HighlightedText text="null" query={searchQuery} /></span>
         <PathActions copyValue={null} />
       </span>
     );
@@ -178,9 +171,9 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path, depth, name }) => {
   if (typeof value === 'boolean') {
     return (
       <span className="text-xs group inline-flex items-center hover:bg-secondary/40 rounded-md px-1 -mx-1 transition-colors" title={nodePath}>
-        {name && (
+        {name !== undefined && (
           <span className="text-foreground/90 font-semibold">
-            <HighlightedText text={name} query={searchQuery} />:
+            <HighlightedText text={name || '""'} query={searchQuery} />:
           </span>
         )}
         <span className="text-rose-500 dark:text-rose-400 ml-1">
@@ -194,9 +187,9 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path, depth, name }) => {
   if (typeof value === 'number') {
     return (
       <span className="text-xs group inline-flex items-center hover:bg-secondary/40 rounded-md px-1 -mx-1 transition-colors" title={nodePath}>
-        {name && (
+        {name !== undefined && (
           <span className="text-foreground/90 font-semibold">
-            <HighlightedText text={name} query={searchQuery} />:
+            <HighlightedText text={name || '""'} query={searchQuery} />:
           </span>
         )}
         <span className="text-amber-600 dark:text-amber-400 ml-1">
@@ -209,20 +202,19 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path, depth, name }) => {
 
   if (typeof value === 'string') {
     const isLong = value.length > 120;
-    const [showFull, setShowFull] = useState(false);
-    const displayValue = isLong && !showFull ? value.substring(0, 117) + '...' : value;
+    const displayValue = isLong && !showFull && !shouldAutoExpand ? value.substring(0, 117) + '...' : value;
 
     return (
       <span className="text-xs group inline-flex items-start flex-wrap hover:bg-secondary/40 rounded-md px-1 -mx-1 transition-colors py-0.5" title={nodePath}>
-        {name && (
+        {name !== undefined && (
           <span className="text-foreground/90 font-semibold">
-            <HighlightedText text={name} query={searchQuery} />:
+            <HighlightedText text={name || '""'} query={searchQuery} />:
           </span>
         )}
         <span className="text-emerald-600 dark:text-emerald-400 ml-1">
           &quot;<HighlightedText text={displayValue} query={searchQuery} />&quot;
         </span>
-        {isLong && (
+        {isLong && !shouldAutoExpand && (
           <button
             type="button"
             onClick={() => setShowFull(!showFull)}
@@ -267,9 +259,9 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path, depth, name }) => {
               isExpanded ? 'rotate-90' : ''
             }`}
           />
-          {name && (
+          {name !== undefined && (
             <span className="text-foreground/90 font-semibold">
-              <HighlightedText text={name} query={searchQuery} />:
+              <HighlightedText text={name || '""'} query={searchQuery} />:
             </span>
           )}
           <span className="text-[10px] bg-secondary/50 text-muted-foreground px-1.5 py-0.5 rounded-md font-medium tracking-wide border border-border/50">
@@ -286,7 +278,7 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path, depth, name }) => {
               <div key={key} className="py-0.5 font-mono">
                 <JsonNode
                   value={(value as Record<string, unknown>)[key]}
-                  path={nodePath}
+                  path={formatJsonPathSegment(nodePath, key)}
                   depth={depth + 1}
                   name={key}
                 />
@@ -343,9 +335,9 @@ const ArrayNode: React.FC<ArrayNodeProps> = ({
             isExpanded ? 'rotate-90' : ''
           }`}
         />
-        {name && (
+        {name !== undefined && (
           <span className="text-foreground/90 font-semibold">
-            <HighlightedText text={name} query={searchQuery} />:
+            <HighlightedText text={name || '""'} query={searchQuery} />:
           </span>
         )}
         <span className="text-[10px] bg-secondary/50 text-muted-foreground px-1.5 py-0.5 rounded-md font-medium tracking-wide border border-border/50">
@@ -396,7 +388,7 @@ const ArrayNode: React.FC<ArrayNodeProps> = ({
         <div className="ml-2 border-l border-border/40 hover:border-primary/40 pl-3 py-0.5 transition-colors">
           {value.slice(0, visibleCount).map((item, idx) => (
             <div key={idx} className="py-0.5 font-mono">
-              <JsonNode value={item} path={path} depth={depth + 1} name={String(idx)} />
+              <JsonNode value={item} path={formatJsonPathSegment(path, idx)} depth={depth + 1} name={String(idx)} />
             </div>
           ))}
           {hasMore && (

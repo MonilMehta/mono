@@ -218,18 +218,22 @@ export default function MarkdownTool({ initial }: ToolProps) {
     const editor = editorRef.current;
     if (!editor) return;
     const { selectionStart: start, selectionEnd: end } = editor;
-    const selection = draft.text.slice(start, end) || item.placeholder;
+    // Textarea offsets use LF even when a file was imported with CRLF.
+    const source = editor.value;
+    const selection = source.slice(start, end) || item.placeholder;
     const block = ['Heading', 'Quote', 'List', 'Task list', 'Code block'].includes(item.label);
-    const lineBreak = block && start > 0 && draft.text[start - 1] !== '\n' ? '\n' : '';
-    const insertion = `${lineBreak}${item.before}${selection}${item.after}`;
+    const lineBreak = block && start > 0 && source[start - 1] !== '\n' ? '\n' : '';
+    const content = ['Quote', 'List', 'Task list'].includes(item.label)
+      ? selection.replace(/\n(?=.)/g, '\n' + item.before) : selection;
+    const insertion = `${lineBreak}${item.before}${content}${item.after}`;
     editor.focus();
     // Native insertion keeps formatting in the textarea's undo history.
     if (!document.execCommand('insertText', false, insertion))
-      edit({ ...draft, text: draft.text.slice(0, start) + insertion + draft.text.slice(end) });
+      edit({ ...draft, text: source.slice(0, start) + insertion + source.slice(end) });
     requestAnimationFrame(() =>
       editor.setSelectionRange(
         start + lineBreak.length + item.before.length,
-        start + lineBreak.length + item.before.length + selection.length,
+        start + lineBreak.length + item.before.length + content.length,
       ),
     );
   }
@@ -248,7 +252,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
       updatePreview.cancel();
       edit({ name: file.name, text });
       setPreview(text);
-      if (loaded) setError('');
+      setError('');
     } catch {
       setError('This file could not be opened. Your current draft is still here.');
     }
@@ -321,7 +325,10 @@ export default function MarkdownTool({ initial }: ToolProps) {
               <ToolChip
                 key={id}
                 active={view === id}
-                onClick={() => setView(id)}
+                onClick={() => {
+                  if (id === 'read') setPreview(draft.text);
+                  setView(id);
+                }}
                 className="flex items-center gap-1.5"
               >
                 <Icon size={13} />

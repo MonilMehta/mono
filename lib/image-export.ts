@@ -4,6 +4,7 @@ export const imageFormats = {
 } as const;
 
 export type ImageFormat = keyof typeof imageFormats;
+export type ImageFit = 'contain' | 'cover' | 'stretch';
 
 function encodeCanvas(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob(blob => {
@@ -76,10 +77,21 @@ function favicon(png: Blob, size: number) {
   return new Blob([header, png], { type: 'image/x-icon' });
 }
 
-export async function exportImage(image: HTMLImageElement, format: ImageFormat, width: number, height: number, quality: number, signal: AbortSignal) {
-  if (![width, height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 16384) || width * height > 32_000_000) {
-    throw new Error('Enter whole dimensions up to 16,384 px per side and 32 megapixels total.');
+export function imageSizeError(width: number, height: number): string {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
+    return 'Enter a whole number of at least 1 px for each dimension.';
   }
+  if (width > 16_384 || height > 16_384) return 'Width and height must each be 16,384 px or less.';
+  if (width * height > 32_000_000) return 'Reduce the dimensions to 32 megapixels or less.';
+  return '';
+}
+
+export async function exportImage(
+  image: HTMLImageElement, format: ImageFormat, width: number, height: number,
+  quality: number, signal: AbortSignal, fit: ImageFit = 'stretch',
+) {
+  const sizeError = imageSizeError(width, height);
+  if (sizeError) throw new Error(sizeError);
   const canvas = document.createElement('canvas');
   // Trace a bounded color sample, then scale the vector viewBox to the requested dimensions.
   const scale = format === 'svg' ? Math.min(1, 512 / Math.max(width, height)) : 1;
@@ -92,12 +104,15 @@ export async function exportImage(image: HTMLImageElement, format: ImageFormat, 
     ctx.fillRect(0, 0, width, height);
   }
   ctx.imageSmoothingQuality = 'high';
-  if (format === 'ico') {
-    const ratio = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-    const w = image.naturalWidth * ratio, h = image.naturalHeight * ratio;
-    ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
-  } else {
+  const mode = format === 'ico' ? 'contain' : fit;
+  if (mode === 'stretch') {
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  } else {
+    const ratioX = canvas.width / image.naturalWidth;
+    const ratioY = canvas.height / image.naturalHeight;
+    const ratio = mode === 'contain' ? Math.min(ratioX, ratioY) : Math.max(ratioX, ratioY);
+    const w = image.naturalWidth * ratio, h = image.naturalHeight * ratio;
+    ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
   }
   switch (format) {
     case 'bmp': return bitmap(ctx.getImageData(0, 0, width, height));

@@ -3,16 +3,33 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { EditorState, Compartment } from '@codemirror/state';
 import { EditorView, keymap, highlightActiveLine, highlightActiveLineGutter, lineNumbers, placeholder } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { defaultHighlightStyle, foldGutter, foldKeymap, syntaxHighlighting } from '@codemirror/language';
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands';
+import { tags } from '@lezer/highlight';
+import { HighlightStyle, foldGutter, foldKeymap, syntaxHighlighting } from '@codemirror/language';
 import { search, searchKeymap } from '@codemirror/search';
 import { json } from '@codemirror/lang-json';
 
-export default function JsonCodeEditor({ value, onChange, isDark, editor }: { value: string; onChange: (value: string) => void; isDark: boolean; editor: RefObject<EditorView | null> }) {
+const jsonColors = HighlightStyle.define([
+  { tag: tags.propertyName, color: 'var(--chart-1)' },
+  { tag: tags.string, color: 'light-dark(#406448, var(--chart-4))' },
+  { tag: tags.number, color: 'light-dark(#815927, var(--chart-2))' },
+  { tag: [tags.bool, tags.null], color: 'light-dark(#9d4634, var(--chart-3))' },
+]);
+
+type Props = {
+  value: string;
+  onChange: (value: string, pasted: boolean) => void;
+  onCursor?: (offset: number) => void;
+  isDark: boolean;
+  editor: RefObject<EditorView | null>;
+  hint?: string;
+};
+
+export default function JsonCodeEditor({ value, onChange, onCursor, isDark, editor, hint }: Props) {
   const container = useRef<HTMLDivElement>(null);
-  const onChangeRef = useRef(onChange);
+  const handlers = useRef({ onChange, onCursor });
   const theme = useRef(new Compartment());
-  onChangeRef.current = onChange;
+  handlers.current = { onChange, onCursor };
 
   useEffect(() => {
     if (!container.current) return;
@@ -21,12 +38,13 @@ export default function JsonCodeEditor({ value, onChange, isDark, editor }: { va
       state: EditorState.create({
         doc: value,
         extensions: [
-          search({ top: true }), highlightActiveLine(), highlightActiveLineGutter(), lineNumbers(), foldGutter(), history(), json(), syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+          search({ top: true }), highlightActiveLine(), highlightActiveLineGutter(), lineNumbers(), foldGutter(), history(), json(), syntaxHighlighting(jsonColors),
           keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
-          placeholder('Paste JSON here, or open a file…'),
+          placeholder(hint ?? 'Paste JSON here, or open a file…'),
           EditorView.contentAttributes.of({ 'aria-label': 'Source JSON', spellcheck: 'false' }),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+            if (update.docChanged) handlers.current.onChange(update.state.doc.toString(), update.transactions.some(t => t.isUserEvent('input.paste')));
+            if (update.selectionSet || update.docChanged) handlers.current.onCursor?.(update.state.selection.main.head);
           }),
           theme.current.of(EditorView.theme({}, { dark: isDark })),
           EditorView.theme({
@@ -42,7 +60,23 @@ export default function JsonCodeEditor({ value, onChange, isDark, editor }: { va
       }),
     });
     editor.current = view;
-    return () => { editor.current = null; view.destroy(); };
+    // A first paste can come straight from the sidebar or the new document button.
+    function pasteIntoEmptyDocument(event: ClipboardEvent) {
+      if (event.defaultPrevented || view.state.doc.length || view.dom.closest('[hidden], [inert]')) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (document.querySelector('[role="dialog"], dialog[open]')) return;
+      const text = event.clipboardData?.getData('text/plain');
+      if (!text) return;
+      event.preventDefault();
+      view.dispatch({ ...view.state.replaceSelection(text), userEvent: 'input.paste' });
+      view.focus();
+    }
+    window.addEventListener('paste', pasteIntoEmptyDocument);
+    return () => {
+      window.removeEventListener('paste', pasteIntoEmptyDocument);
+      editor.current = null;
+      view.destroy();
+    };
     // The document and theme are synchronized separately to preserve editor history.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -50,7 +84,11 @@ export default function JsonCodeEditor({ value, onChange, isDark, editor }: { va
   useEffect(() => {
     const view = editor.current;
     if (view && view.state.doc.toString() !== value) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: value },
+        annotations: isolateHistory.of('full'),
+        selection: { anchor: 0 }, scrollIntoView: true,
+      });
     }
   }, [value]);
 

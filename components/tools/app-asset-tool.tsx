@@ -1,117 +1,31 @@
 'use client';
 
-import { useCallback, useRef, useState, useMemo } from 'react';
+import { useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, X, Image as ImageIcon2, Download } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
+import { hexToRgb, rgbToHex } from '@/lib/color-values';
+import { useLocalImage } from '@/lib/use-local-image';
 
-interface Asset {
-  name: string;
-  w: number;
-  h: number;
-  dataUrl: string;
-  type: string;
-}
+const assets = [
+  { name: 'icon.png', w: 1024, h: 1024, fit: 'cover' },
+  { name: 'adaptive-icon.png', w: 1080, h: 1080, fit: 'contain' },
+  { name: 'splash.png', w: 1242, h: 2436, fit: 'contain' },
+  { name: 'favicon.png', w: 256, h: 256, fit: 'cover' },
+] as const;
 
 export default function AppAssetTool() {
-  const [originalImage, setOriginalImage] = useState<string | null>(null);
-  const [showOutput, setShowOutput] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const [assets, setAssets] = useState<Asset[]>([]);
-  const [backgroundColor, setBackgroundColor] = useState('#ffffff');
-
-  const loadFile = useCallback((file: File) => {
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      const img = new Image();
-      img.onload = () => {
-        setOriginalImage(dataUrl);
-        generateAssets(img, backgroundColor);
-        setShowOutput(true);
-      };
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
-  }, [backgroundColor]);
-
-  const generateAssets = (img: HTMLImageElement, bgHex: string) => {
-    const generated: Asset[] = [];
-    
-    const render = (w: number, h: number, name: string, type: 'contain' | 'cover' | 'fill' = 'contain') => {
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      // Fill background
-      ctx.fillStyle = bgHex;
-      ctx.fillRect(0, 0, w, h);
-
-      // Draw image
-      let drawW = w;
-      let drawH = h;
-      let dx = 0;
-      let dy = 0;
-
-      if (type === 'contain') {
-        const ratio = Math.min(w / img.naturalWidth, h / img.naturalHeight);
-        drawW = img.naturalWidth * ratio * 0.8; // 80% to give some padding for splash
-        drawH = img.naturalHeight * ratio * 0.8;
-        dx = (w - drawW) / 2;
-        dy = (h - drawH) / 2;
-      } else if (type === 'cover') {
-        const ratio = Math.max(w / img.naturalWidth, h / img.naturalHeight);
-        drawW = img.naturalWidth * ratio;
-        drawH = img.naturalHeight * ratio;
-        dx = (w - drawW) / 2;
-        dy = (h - drawH) / 2;
-      }
-
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, dx, dy, drawW, drawH);
-
-      generated.push({
-        name,
-        w,
-        h,
-        dataUrl: canvas.toDataURL('image/png'),
-        type: name.includes('splash') ? 'Splash Screen' : 'Icon',
-      });
-    };
-
-    // Expo Standard Sizes
-    render(1024, 1024, 'icon.png', 'cover');
-    render(1080, 1080, 'adaptive-icon.png', 'contain');
-    render(1242, 2436, 'splash.png', 'contain');
-    render(256, 256, 'favicon.png', 'cover');
-
-    setAssets(generated);
-  };
-
-  const regenerate = () => {
-    if (!originalImage) return;
-    const img = new Image();
-    img.onload = () => generateAssets(img, backgroundColor);
-    img.src = originalImage;
-  };
-
+  const { result: image, loading, error, loadFile, clear } = useLocalImage(image => image);
+  const [colorInput, setColorInput] = useState('#ffffff');
+  const color = hexToRgb(colorInput);
+  const backgroundColor = color ? rgbToHex(color) : '';
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files[0];
     if (file) loadFile(file);
-  };
-
-  const clear = () => {
-    setOriginalImage(null);
-    setAssets([]);
-    setShowOutput(false);
   };
 
   const appJsonSnippet = useMemo(() => {
@@ -137,9 +51,11 @@ export default function AppAssetTool() {
   }, [backgroundColor]);
 
   return (
-    <div className="w-full">
+    <div className="w-full" onDragOver={event => event.preventDefault()} onDrop={handleDrop}>
+      {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
+      {loading && <p role="status" className="mb-3 text-sm text-muted-foreground">Reading image…</p>}
       <AnimatePresence mode="wait">
-        {!showOutput ? (
+        {!image ? (
           <motion.div 
             key="input"
             initial={{ opacity: 0, y: 10 }}
@@ -154,7 +70,6 @@ export default function AppAssetTool() {
               }`}
               onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
               onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
             >
               <AnimatePresence>
                 {isDragging && (
@@ -205,13 +120,13 @@ export default function AppAssetTool() {
                 </button>
               </div>
 
-              <div className="flex-1 flex flex-col items-center justify-center bg-background/35 p-5 text-center cursor-pointer hover:bg-background/50 transition-colors" onClick={() => fileInputRef.current?.click()}>
-                <div className="w-16 h-16 rounded-full bg-secondary/80 flex items-center justify-center mb-4 text-muted-foreground">
+              <button type="button" className="flex-1 flex flex-col items-center justify-center bg-background/35 p-5 text-center cursor-pointer hover:bg-background/50 transition-colors" onClick={() => fileInputRef.current?.click()}>
+                <span className="w-16 h-16 rounded-full bg-secondary/80 flex items-center justify-center mb-4 text-muted-foreground">
                   <ImageIcon2 size={28} />
-                </div>
-                <p className="font-medium text-foreground mb-1">Click or drag and drop your app logo</p>
-                <p className="text-sm text-muted-foreground">Preferably a high-resolution PNG with transparency</p>
-              </div>
+                </span>
+                <span className="font-medium text-foreground mb-1">Click or drag and drop your app logo</span>
+                <span className="text-sm text-muted-foreground">Preferably a high-resolution PNG with transparency</span>
+              </button>
             </div>
           </motion.div>
         ) : (
@@ -230,7 +145,7 @@ export default function AppAssetTool() {
                 </button>
                 <div className="w-px h-5 bg-border/50 mx-1"></div>
                 <button
-                  onClick={clear}
+                  onClick={clear} aria-label="Clear image"
                   className="p-2.5 rounded-xl hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all active:scale-95 flex items-center gap-2"
                 >
                   <X size={14} /> <span className="text-xs font-medium pr-1 hidden sm:inline">Clear</span>
@@ -255,31 +170,21 @@ export default function AppAssetTool() {
                 <h3 className="text-sm font-semibold mb-4">Configuration</h3>
                 <div className="space-y-4">
                   <div>
-                    <label className="text-xs text-muted-foreground mb-1.5 block">Background Color</label>
+                    <label htmlFor="asset-color" className="text-xs text-muted-foreground mb-1.5 block">Background Color</label>
                     <div className="flex items-center gap-3">
-                      <input 
-                        type="color" 
-                        value={backgroundColor} 
-                        onChange={(e) => setBackgroundColor(e.target.value)}
-                        className="w-8 h-8 rounded cursor-pointer bg-transparent border-0 p-0"
-                      />
-                      <input 
-                        type="text" 
-                        value={backgroundColor} 
-                        onChange={(e) => setBackgroundColor(e.target.value)}
-                        className="flex-1 bg-secondary border border-border/50 rounded-lg px-3 py-1.5 text-sm font-mono focus:outline-none"
-                      />
+                      <input type="color" aria-label="Pick background color" value={backgroundColor || '#ffffff'}
+                        onChange={e => setColorInput(e.target.value)}
+                        className="w-8 h-8 rounded cursor-pointer bg-transparent border-0 p-0" />
+                      <input type="text" id="asset-color" aria-invalid={!color} value={colorInput}
+                        onChange={e => setColorInput(e.target.value)}
+                        onBlur={() => { if (color) setColorInput(backgroundColor); }}
+                        className="min-w-0 flex-1 bg-secondary border border-border/50 rounded-lg px-3 py-1.5 text-sm font-mono" />
                     </div>
+                    {!color && <p role="alert" className="mt-2 text-sm text-destructive">Enter 3 or 6 hex digits.</p>}
                   </div>
-                  <button
-                    onClick={regenerate}
-                    className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-sm hover:opacity-90 transition-opacity active:scale-[0.98]"
-                  >
-                    Regenerate Assets
-                  </button>
                 </div>
 
-                <div className="mt-8">
+                {color && <div className="mt-8">
                   <div className="flex justify-between items-center mb-2">
                     <h3 className="text-sm font-semibold">app.json snippet</h3>
                     <CopyButton text={appJsonSnippet} size={14} />
@@ -287,31 +192,12 @@ export default function AppAssetTool() {
                   <pre className="bg-secondary/40 border border-border/30 rounded-xl p-4 font-mono text-xs text-muted-foreground overflow-x-auto max-h-64">
                     {appJsonSnippet}
                   </pre>
-                </div>
+                </div>}
               </div>
 
-              {/* Assets Grid */}
-              <div className="lg:col-span-2 grid grid-cols-2 gap-4">
-                {assets.map((asset) => (
-                  <div key={asset.name} className="surface-panel rounded-2xl p-4 flex flex-col">
-                    <div className="flex justify-between items-start mb-3">
-                      <div>
-                        <h4 className="text-sm font-semibold text-foreground">{asset.name}</h4>
-                        <span className="text-xs text-muted-foreground">{asset.w} × {asset.h}</span>
-                      </div>
-                      <a
-                        href={asset.dataUrl}
-                        download={asset.name}
-                        className="p-1.5 rounded-lg bg-secondary text-foreground hover:bg-secondary/80 transition-colors"
-                        title="Download"
-                      >
-                        <Download size={14} />
-                      </a>
-                    </div>
-                    <div className="flex-1 bg-[repeating-conic-gradient(var(--secondary)_0%_25%,transparent_0%_50%)] bg-size-[16px_16px] rounded-xl flex items-center justify-center p-4 overflow-hidden border border-border/30 min-h-[160px]">
-                      <img src={asset.dataUrl} alt={asset.name} className="max-w-full max-h-full object-contain rounded-md shadow-sm" />
-                    </div>
-                  </div>
+              <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {assets.map(asset => (
+                  <AssetPreview key={asset.name} asset={asset} image={image} background={backgroundColor} />
                 ))}
               </div>
             </div>
@@ -320,4 +206,57 @@ export default function AppAssetTool() {
       </AnimatePresence>
     </div>
   );
+}
+
+function AssetPreview({ asset, image, background }: {
+  asset: typeof assets[number]; image: HTMLImageElement; background: string;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [error, setError] = useState('');
+  const { name, w, h, fit } = asset;
+
+  // Preview the very canvas that gets downloaded. Encode only on demand.
+  useLayoutEffect(() => {
+    if (!background) return;
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx) { setError('Image rendering is unavailable.'); return; }
+    setError('');
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, w, h);
+    const sx = w / image.naturalWidth, sy = h / image.naturalHeight;
+    const scale = fit === 'contain' ? Math.min(sx, sy) * 0.8 : Math.max(sx, sy);
+    const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, (w - width) / 2, (h - height) / 2, width, height);
+  }, [image, background, w, h, fit]);
+
+  function download() {
+    if (!canvas.current || !background) return;
+    try {
+      const link = document.createElement('a');
+      link.href = canvas.current.toDataURL('image/png');
+      link.download = name;
+      link.click();
+    } catch { setError('Could not export this image.'); }
+  }
+
+  return <div className="surface-panel rounded-2xl p-4 flex flex-col">
+    <div className="flex justify-between items-start mb-3">
+      <div>
+        <h4 className="text-sm font-semibold text-foreground">{name}</h4>
+        <span className="text-xs text-muted-foreground">{w} × {h}</span>
+      </div>
+      <button type="button" onClick={download} disabled={!background || !!error}
+        className="p-1.5 rounded-lg bg-secondary text-foreground hover:bg-secondary/80 disabled:opacity-40"
+        title={`Download ${name}`}>
+        <Download size={14} />
+      </button>
+    </div>
+    <div className="flex-1 bg-[repeating-conic-gradient(var(--secondary)_0%_25%,transparent_0%_50%)] bg-size-[16px_16px] rounded-xl flex items-center justify-center p-4 overflow-hidden border border-border/30 min-h-[160px]">
+      <canvas ref={canvas} width={w} height={h} aria-label={name} hidden={!background || !!error}
+        className="max-w-full max-h-60 object-contain rounded-md shadow-sm" />
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </div>
+  </div>;
 }

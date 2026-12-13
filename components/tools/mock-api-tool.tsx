@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Link, LoaderCircle, Send } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
-import { MOCK_METHODS, MOCK_TTL_SECONDS, type MockConfig, type MockMethod } from '@/lib/mock-api';
+import { buildMockConfig, isValidMockId, MOCK_METHODS, MOCK_TTL_SECONDS, type MockMethod } from '@/lib/mock-api';
 
 const INITIAL_BODIES: Record<MockMethod, string> = {
   GET: '{\n  "items": []\n}',
@@ -28,55 +28,82 @@ export default function MockApiTool() {
   const [sending, setSending] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
 
-  useEffect(() => setOrigin(window.location.origin), []);
-  const cleanRoute = route.split('/').filter(Boolean).map(encodeURIComponent).join('/') || 'todos';
+  const activeRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    return () => activeRequest.current?.abort();
+  }, []);
+
   const displayOrigin = origin || 'https://mono.monilmehta.com';
-  const validBodies = Object.fromEntries(MOCK_METHODS.map((item) => { try { JSON.parse(bodies[item]); return [item, true]; } catch { return [item, false]; } })) as Record<MockMethod, boolean>;
+  const noContent = statuses[method] === 204;
   const result = useMemo(() => {
     try {
-      const responses = Object.fromEntries(MOCK_METHODS.map((item) => {
-        if (!Number.isInteger(statuses[item]) || statuses[item] < 200 || statuses[item] > 599) throw new Error(`${item} status must be between 200 and 599.`);
-        try { return [item, { status: statuses[item], body: JSON.parse(bodies[item]) }]; } catch { throw new Error(`${item} response must be valid JSON.`); }
-      })) as MockConfig['responses'];
-      return { config: { v: 1, responses } as MockConfig, error: '' };
-    } catch (error) { return { config: null, error: error instanceof Error ? error.message : 'Invalid response.' }; }
-  }, [bodies, statuses]);
+      return { ...buildMockConfig(route, statuses, bodies), error: '' };
+    } catch (error) {
+      return { config: null, error: error instanceof Error ? error.message : 'Invalid response.' };
+    }
+  }, [bodies, route, statuses]);
 
-  useEffect(() => {
-    setEndpoint('');
+  function resetRequest(keepEndpoint = false) {
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    setCreating(false);
+    setSending(false);
+    if (!keepEndpoint) setEndpoint('');
     setCreateError('');
     setTestResult(null);
-  }, [bodies, cleanRoute, statuses]);
+  }
 
-  async function createEndpoint() {
-    if (!result.config) throw new Error(result.error || 'Invalid response.');
-    setCreating(true); setCreateError('');
+  function chooseMethod(next: MockMethod) {
+    if (method === next) return;
+    setMethod(next);
+    if (sending) resetRequest(true);
+    else setTestResult(null);
+  }
+
+  async function runRequest(test: boolean) {
+    if (!result.config || sending || creating) return;
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const { signal } = controller;
+    setSending(test);
+    setCreating(!endpoint);
+    setCreateError('');
+    setTestResult(null);
+    let url = endpoint;
     try {
-      const response = await fetch('/api/mock', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(result.config),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || 'Could not create endpoint.');
-      const url = `${origin}/mock/${cleanRoute}?id=${body.id}`;
-      setEndpoint(url);
-      return url;
+      if (!url) {
+        const response = await fetch('/api/mock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(result.config),
+          signal,
+        });
+        const body = await response.json().catch(() => ({}));
+        if (signal.aborted) return;
+        if (!response.ok || !isValidMockId(body.id)) throw new Error(body.error || 'Could not create endpoint.');
+        url = `${window.location.origin}/mock/${result.path}?id=${body.id}`;
+        setEndpoint(url);
+      }
+      if (test) {
+        const startedAt = performance.now();
+        const response = await fetch(url, { method, signal });
+        const body = prettyJson(await response.text());
+        if (!signal.aborted) setTestResult({ status: response.status, body, elapsed: Math.round(performance.now() - startedAt) });
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not create endpoint.';
-      setCreateError(message);
-      throw error;
-    } finally { setCreating(false); }
+      if (signal.aborted) return;
+      const message = error instanceof Error ? error.message : 'Request failed.';
+      if (url) setTestResult({ error: message });
+      else setCreateError(message);
+    } finally {
+      if (!signal.aborted) {
+        activeRequest.current = null;
+        setCreating(false);
+        setSending(false);
+      }
+    }
   }
-
-  async function sendRequest() {
-    if (!result.config) return;
-    setSending(true); setTestResult(null); const startedAt = performance.now();
-    try { const response = await fetch(endpoint || await createEndpoint(), { method }); setTestResult({ status: response.status, body: prettyJson(await response.text()), elapsed: Math.round(performance.now() - startedAt) }); }
-    catch (error) { setTestResult({ error: error instanceof Error ? error.message : 'Request failed.' }); }
-    finally { setSending(false); }
-  }
-  function chooseMethod(nextMethod: MockMethod) { setMethod(nextMethod); setTestResult(null); }
 
   return (
     <div className="mx-auto w-full max-w-[1280px]">
@@ -90,16 +117,16 @@ export default function MockApiTool() {
       <section className="surface-panel overflow-hidden rounded-[4px] bg-card">
         <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:p-5">
           <span className="text-[13px] font-semibold text-foreground">Endpoint</span>
-          <div className="gum-input flex min-w-0 flex-1 items-center overflow-hidden px-3 py-2.5 font-mono text-[13px]">
-            <span className="shrink-0 text-muted-foreground">{displayOrigin}/mock/</span>
+          <div className="gum-input flex min-w-0 flex-1 flex-wrap items-center gap-y-1 px-3 py-2.5 font-mono text-[13px]">
+            <span className="max-w-full break-all text-muted-foreground">{displayOrigin}/mock/</span>
             <input
               value={route}
               onChange={(event) => {
                 setRoute(event.target.value);
-                setTestResult(null);
+                resetRequest();
               }}
               aria-label="Mock API route"
-              className="min-w-20 flex-1 bg-transparent pl-0.5 text-foreground outline-none"
+              className="min-w-20 flex-1 basis-20 bg-transparent pl-0.5 text-foreground outline-none"
             />
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -125,7 +152,7 @@ export default function MockApiTool() {
             ) : (
               <button
                 type="button"
-                onClick={() => void createEndpoint().catch(() => {})}
+                onClick={() => void runRequest(false)}
                 disabled={!result.config || creating}
                 className="inline-flex h-9 items-center gap-2 rounded-[4px] border border-border px-3 text-[13px] font-medium text-foreground hover:bg-secondary disabled:opacity-40"
               >
@@ -136,7 +163,7 @@ export default function MockApiTool() {
           </div>
         </div>
         {(endpoint || createError) && (
-          <div className={`border-b border-border px-4 py-2.5 font-mono text-[11px] sm:px-5 ${createError ? 'text-destructive' : 'text-muted-foreground'}`}>
+          <div className={`break-all border-b border-border px-4 py-2.5 font-mono text-[11px] sm:px-5 ${createError ? 'text-destructive' : 'text-muted-foreground'}`}>
             {createError || `${endpoint} · expires in ${MOCK_TTL_SECONDS / 3_600} hours`}
           </div>
         )}
@@ -165,7 +192,7 @@ export default function MockApiTool() {
           <div className="mb-4 flex items-center justify-between gap-4">
             <div>
               <h3 className="text-[15px] font-bold text-foreground">Response</h3>
-              <p className="mt-0.5 text-[12px] text-muted-foreground">JSON body returned for {method} requests.</p>
+              <p className="mt-0.5 text-[12px] text-muted-foreground">{noContent ? '204 sends an empty response. Your JSON draft is preserved.' : `JSON body returned for ${method} requests.`}</p>
             </div>
             <label className="flex items-center gap-2 text-[13px] font-medium text-foreground">
               Status
@@ -173,7 +200,7 @@ export default function MockApiTool() {
                 value={statuses[method]}
                 onChange={(event) => {
                   setStatuses((current) => ({ ...current, [method]: Number(event.target.value) }));
-                  setTestResult(null);
+                  resetRequest();
                 }}
                 aria-label={`${method} response status`}
                 className="h-9 w-[78px] rounded-[4px] border border-border bg-card px-2 text-[13px] outline-none focus:ring-2 focus:ring-primary/40"
@@ -183,7 +210,7 @@ export default function MockApiTool() {
             </label>
           </div>
 
-          <div className="flex min-h-[410px] overflow-hidden rounded-[4px] border border-border bg-card">
+          {!noContent && <div className="flex min-h-[410px] overflow-hidden rounded-[4px] border border-border bg-card">
             <div className="hidden w-12 shrink-0 border-r border-border bg-secondary/20 py-4 text-right font-mono text-[12px] leading-7 text-muted-foreground sm:block">
               {bodies[method].split('\n').map((_, index) => <div key={index} className="pr-3">{index + 1}</div>)}
             </div>
@@ -191,17 +218,17 @@ export default function MockApiTool() {
               value={bodies[method]}
               onChange={(event) => {
                 setBodies((current) => ({ ...current, [method]: event.target.value }));
-                setTestResult(null);
+                resetRequest();
               }}
               aria-label={`${method} JSON response`}
               spellCheck={false}
               className="min-h-[410px] w-full resize-y bg-transparent px-4 py-4 font-mono text-[13px] leading-7 text-foreground outline-none"
             />
-          </div>
+          </div>}
 
-          <div className={`flex items-center gap-2 pt-3 text-[12px] font-medium ${validBodies[method] ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive'}`}>
-            <span className={`h-2 w-2 rounded-full ${validBodies[method] ? 'bg-emerald-600' : 'bg-destructive'}`} />
-            {validBodies[method] ? 'Valid JSON' : 'Invalid JSON'}
+          <div role="status" className={`flex items-center gap-2 pt-3 text-[12px] font-medium ${result.error ? 'text-destructive' : 'text-emerald-700 dark:text-emerald-400'}`}>
+            <span className={`h-2 w-2 rounded-full ${result.error ? 'bg-destructive' : 'bg-emerald-600'}`} />
+            {result.error || (noContent ? 'No content' : 'Valid JSON')}
           </div>
         </div>
 
@@ -224,7 +251,7 @@ export default function MockApiTool() {
         <div className="flex items-center gap-3 border-t border-border px-4 py-4 sm:px-5">
           <button
             type="button"
-            onClick={() => void sendRequest()}
+            onClick={() => void runRequest(true)}
             disabled={!result.config || sending || creating}
             className="gum-button inline-flex h-10 shrink-0 items-center gap-2 px-4 text-[13px] font-semibold disabled:opacity-40"
           >

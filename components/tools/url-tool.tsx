@@ -3,18 +3,19 @@
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useMemo, useState } from 'react';
-import { Link } from 'lucide-react';
+import { Link, QrCode } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
+import { parseAddress } from '@/lib/encoding';
 
 type Mode = 'encode' | 'decode' | 'parse';
 
-export default function UrlTool({ initial }: ToolProps) {
+export default function UrlTool({ initial, openTool }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
-  const [mode, setMode] = useState<Mode>(initial?.text ? 'parse' : 'decode');
+  const [mode, setMode] = useState<Mode>(/^\s*https?:\/\//i.test(initial?.text ?? '') ? 'parse' : 'decode');
 
   const { output, error, parsed } = useMemo(() => {
-    if (!input.trim()) return { output: '', error: '', parsed: null };
+    if (!input || (mode === 'parse' && !input.trim())) return { output: '', error: '', parsed: null };
     try {
       if (mode === 'encode') {
         return { output: encodeURIComponent(input), error: '', parsed: null };
@@ -22,13 +23,12 @@ export default function UrlTool({ initial }: ToolProps) {
       if (mode === 'decode') {
         return { output: decodeURIComponent(input.replace(/\+/g, ' ')), error: '', parsed: null };
       }
-      const url = new URL(input.startsWith('http') ? input : `https://${input}`);
-      const params: Record<string, string> = {};
-      url.searchParams.forEach((v, k) => { params[k] = v; });
+      const parsed = parseAddress(input);
+      const { origin, pathname, params, hash } = parsed;
       return {
-        output: JSON.stringify({ origin: url.origin, pathname: url.pathname, params }, null, 2),
+        output: JSON.stringify({ origin, pathname, params, hash: hash || undefined }, null, 2),
         error: '',
-        parsed: { origin: url.origin, pathname: url.pathname, params },
+        parsed,
       };
     } catch {
       return { output: '', error: mode === 'parse' ? 'Invalid URL' : 'Invalid encoded string', parsed: null };
@@ -58,6 +58,7 @@ export default function UrlTool({ initial }: ToolProps) {
         />
         <ToolBar>
           <span className={`text-xs ${error ? 'text-destructive' : 'text-muted-foreground'}`}>{error || 'Ready'}</span>
+          {parsed && <button onClick={() => openTool?.('qr', { text: parsed.href })} className="flex items-center gap-1.5 text-xs font-medium text-primary"><QrCode size={15} />Create QR code</button>}
         </ToolBar>
       </ToolCard>
 
@@ -72,18 +73,19 @@ export default function UrlTool({ initial }: ToolProps) {
           <div className="p-5 space-y-4 overflow-auto flex-1">
             <Field label="Origin" value={parsed.origin} />
             <Field label="Path" value={parsed.pathname} />
+            {parsed.hash && <Field label="Fragment" value={parsed.hash} />}
             <div>
               <p className="text-xs text-muted-foreground mb-2">Query params</p>
               {Object.keys(parsed.params).length === 0 ? (
                 <p className="text-xs text-muted-foreground">None</p>
               ) : (
-                Object.entries(parsed.params).map(([k, v]) => (
-                  <div key={k} className="flex gap-2 text-xs font-mono py-1.5 border-b border-border/30">
+                Object.entries(parsed.params).map(([k, v]) => [v].flat().map((value, index) => (
+                  <div key={index} className="flex gap-2 text-xs font-mono py-1.5 border-b border-border/30 break-all">
                     <span className="text-primary font-medium">{k}</span>
                     <span className="text-muted-foreground">=</span>
-                    <span>{v}</span>
+                    <span>{value}</span>
                   </div>
-                ))
+                )))
               )}
             </div>
           </div>
@@ -112,11 +114,11 @@ export default function UrlTool({ initial }: ToolProps) {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <div>
+      <div className="min-w-0 break-all">
         <p className="text-xs text-muted-foreground">{label}</p>
         <p className="text-sm font-mono">{value}</p>
       </div>
-      <CopyButton text={value} size={14} />
+      <CopyButton text={value} size={14} title={`Copy ${label.toLowerCase()}`} />
     </div>
   );
 }

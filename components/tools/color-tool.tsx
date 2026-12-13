@@ -4,120 +4,62 @@ import { useMemo, useState } from 'react';
 import { Pipette, Shuffle } from 'lucide-react';
 import { ToolCard } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
+import type { ToolProps } from '@/lib/paste-routing';
+import { hexToRgb, rgbToHex, rgbToHsl, hslToRgb, parseRgb, parseHsl, type Hsl } from '@/lib/color-values';
 
-interface Rgb { r: number; g: number; b: number }
-interface Hsl { h: number; s: number; l: number }
+type Field = 'hex' | 'rgb' | 'hsl';
 
-function hexToRgb(hex: string): Rgb | null {
-  const m = hex.replace('#', '').match(/^([0-9a-f]{3}|[0-9a-f]{6})$/i);
-  if (!m) return null;
-  let h = m[1];
-  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
-  return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) };
-}
-
-function rgbToHex({ r, g, b }: Rgb): string {
-  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
-}
-
-function rgbToHsl({ r, g, b }: Rgb): Hsl {
-  const rn = r / 255, gn = g / 255, bn = b / 255;
-  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
-  const l = (max + min) / 2;
-  if (max === min) return { h: 0, s: 0, l: Math.round(l * 100) };
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h = 0;
-  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
-  else if (max === gn) h = ((bn - rn) / d + 2) / 6;
-  else h = ((rn - gn) / d + 4) / 6;
-  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
-}
-
-function hslToRgb({ h, s, l }: Hsl): Rgb {
-  const sn = s / 100, ln = l / 100;
-  if (s === 0) { const v = Math.round(ln * 255); return { r: v, g: v, b: v }; }
-  const hue2rgb = (p: number, q: number, t: number) => {
-    if (t < 0) t += 1; if (t > 1) t -= 1;
-    if (t < 1/6) return p + (q - p) * 6 * t;
-    if (t < 1/2) return q;
-    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
-    return p;
-  };
-  const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn;
-  const p = 2 * ln - q;
-  const hn = h / 360;
-  return {
-    r: Math.round(hue2rgb(p, q, hn + 1/3) * 255),
-    g: Math.round(hue2rgb(p, q, hn) * 255),
-    b: Math.round(hue2rgb(p, q, hn - 1/3) * 255),
-  };
-}
-
-function parseRgb(input: string): Rgb | null {
-  const m = input.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-  if (!m) return null;
-  return { r: +m[1], g: +m[2], b: +m[3] };
-}
-
-export default function ColorTool() {
-  const [hex, setHex] = useState('#6366f1');
-  const [rgbStr, setRgbStr] = useState('99, 102, 241');
-  const [hslStr, setHslStr] = useState('239, 84%, 67%');
-
-  const rgb = useMemo(() => hexToRgb(hex) ?? { r: 99, g: 102, b: 241 }, [hex]);
-  const hsl = useMemo(() => rgbToHsl(rgb), [rgb]);
-  const isLight = (rgb.r * 299 + rgb.g * 587 + rgb.b * 114) / 1000 > 150;
+export default function ColorTool({ initial }: ToolProps) {
+  // Gray, black and white lose their hue when converted back from RGB.
+  const [{ rgb, hsl }, setColor] = useState(() => {
+    const rgb = hexToRgb(initial?.text ?? '') ?? { r: 99, g: 102, b: 241 };
+    return { rgb, hsl: rgbToHsl(rgb) };
+  });
+  const [draft, setDraft] = useState<{ field: Field; text: string; invalid: boolean }>();
+  const hex = rgbToHex(rgb);
+  const rgbStr = `${rgb.r}, ${rgb.g}, ${rgb.b}`;
+  const hslStr = `${hsl.h}, ${hsl.s}%, ${hsl.l}%`;
+  const linear = (n: number) => n <= 10 ? n / 3294.6 : ((n / 255 + 0.055) / 1.055) ** 2.4;
+  const luminance = linear(rgb.r) * 0.2126 + linear(rgb.g) * 0.7152 + linear(rgb.b) * 0.0722;
+  const isLight = luminance > 0.179;
   const palette = useMemo(() => [12, 25, 40, 55, 70, 84, 94].map((lightness) => (
     rgbToHex(hslToRgb({ ...hsl, l: lightness }))
   )), [hsl]);
 
-  const updateFromHex = (v: string) => {
-    const h = v.startsWith('#') ? v : `#${v}`;
-    setHex(h);
-    const r = hexToRgb(h);
-    if (r) {
-      const h2 = rgbToHsl(r);
-      setRgbStr(`${r.r}, ${r.g}, ${r.b}`);
-      setHslStr(`${h2.h}, ${h2.s}%, ${h2.l}%`);
+  function selectHex(value: string) {
+    const rgb = hexToRgb(value);
+    if (rgb) {
+      setColor({ rgb, hsl: rgbToHsl(rgb) });
+      setDraft(undefined);
     }
-  };
+  }
 
-  const updateFromRgb = (v: string) => {
-    setRgbStr(v);
-    const r = parseRgb(`rgb(${v})`);
-    if (r) {
-      setHex(rgbToHex(r));
-      const h = rgbToHsl(r);
-      setHslStr(`${h.h}, ${h.s}%, ${h.l}%`);
+  function updateField(field: Field, text: string) {
+    if (field === 'hsl') {
+      const hsl = parseHsl(text);
+      if (hsl) setColor({ rgb: hslToRgb(hsl), hsl });
+      setDraft({ field, text, invalid: !hsl });
+    } else {
+      const rgb = field === 'hex' ? hexToRgb(text) : parseRgb(text);
+      if (rgb) setColor({ rgb, hsl: rgbToHsl(rgb) });
+      setDraft({ field, text, invalid: !rgb });
     }
-  };
+  }
 
-  const updateFromHsl = (v: string) => {
-    setHslStr(v);
-    const m = v.match(/(\d+)\s*,\s*(\d+)%?\s*,\s*(\d+)%?/);
-    if (m) {
-      const r = hslToRgb({ h: +m[1], s: +m[2], l: +m[3] });
-      setHex(rgbToHex(r));
-      setRgbStr(`${r.r}, ${r.g}, ${r.b}`);
-    }
-  };
-
-  const updateHslValue = (next: Hsl) => {
-    const r = hslToRgb(next);
-    setHex(rgbToHex(r));
-    setRgbStr(`${r.r}, ${r.g}, ${r.b}`);
-    setHslStr(`${next.h}, ${next.s}%, ${next.l}%`);
-  };
+  function updateHslValue(hsl: Hsl) {
+    setColor({ rgb: hslToRgb(hsl), hsl });
+    setDraft(undefined);
+  }
 
   const randomize = () => {
     const values = new Uint8Array(3);
     crypto.getRandomValues(values);
-    updateFromHex(rgbToHex({ r: values[0], g: values[1], b: values[2] }));
+    selectHex(rgbToHex({ r: values[0], g: values[1], b: values[2] }));
   };
 
+  const fields = { hex, rgb: rgbStr, hsl: hslStr };
   const formats = {
-    hex: hex,
+    hex,
     rgb: `rgb(${rgbStr})`,
     hsl: `hsl(${hslStr})`,
     tailwind: `[${hex}]`,
@@ -126,27 +68,27 @@ export default function ColorTool() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <ToolCard className="p-6 space-y-5">
+      <ToolCard className="space-y-5 p-4 sm:p-6">
         <div
           className="relative h-48 w-full overflow-hidden rounded-2xl border border-black/10 transition-colors"
           style={{ backgroundColor: hex }}
         >
           <div
-            className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 bg-gradient-to-t from-black/35 to-transparent p-5"
-            style={{ color: isLight ? '#171717' : '#ffffff' }}
+            className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-3 p-4"
+            style={{ color: isLight ? '#000000' : '#ffffff' }}
           >
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.14em] opacity-65">Selected color</p>
               <p className="mt-1 font-mono text-2xl font-semibold tracking-tight">{hex.toUpperCase()}</p>
             </div>
             <div className="flex items-center gap-2">
-              <label className="relative inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-current/20 bg-white/15 px-3 text-xs font-semibold backdrop-blur-sm transition-colors hover:bg-white/25">
+              <label className="relative inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-current/20 bg-black/65 px-3 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/80">
                 <Pipette size={14} />
                 Pick
                 <input
                   type="color"
-                  value={hex.length === 7 ? hex : '#6366f1'}
-                  onChange={(e) => updateFromHex(e.target.value)}
+                  value={hex}
+                  onChange={(e) => selectHex(e.target.value)}
                   className="absolute inset-0 cursor-pointer opacity-0"
                   aria-label="Pick a color"
                 />
@@ -154,7 +96,7 @@ export default function ColorTool() {
               <button
                 type="button"
                 onClick={randomize}
-                className="inline-flex h-9 items-center gap-2 rounded-xl border border-current/20 bg-white/15 px-3 text-xs font-semibold backdrop-blur-sm transition-colors hover:bg-white/25"
+                className="inline-flex h-9 items-center gap-2 rounded-xl border border-current/20 bg-black/65 px-3 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/80"
               >
                 <Shuffle size={14} />
                 Random
@@ -200,7 +142,7 @@ export default function ColorTool() {
               <button
                 key={color}
                 type="button"
-                onClick={() => updateFromHex(color)}
+                onClick={() => selectHex(color)}
                 className="relative transition-transform hover:z-10 hover:scale-110 focus:z-10 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-white/80"
                 style={{ backgroundColor: color }}
                 title={color}
@@ -211,16 +153,25 @@ export default function ColorTool() {
         </div>
 
         <div className="space-y-4">
-          <ColorField label="HEX" value={hex} onChange={updateFromHex} />
-          <ColorField label="RGB" value={rgbStr} onChange={updateFromRgb} prefix="rgb(" suffix=")" />
-          <ColorField label="HSL" value={hslStr} onChange={updateFromHsl} prefix="hsl(" suffix=")" />
+          {(['hex', 'rgb', 'hsl'] as const).map(field => (
+            <ColorField key={field} label={field.toUpperCase()}
+              value={draft?.field === field ? draft.text : fields[field]}
+              invalid={draft?.field === field && draft.invalid}
+              onChange={value => updateField(field, value)}
+              onBlur={() => { if (!draft?.invalid) setDraft(undefined); }}
+              prefix={field === 'hex' ? '' : field + '('} suffix={field === 'hex' ? '' : ')'} />
+          ))}
+          {draft?.invalid && <p role="alert" className="text-sm text-destructive">
+            {draft.field === 'hex' ? 'Enter 3 or 6 hex digits.' : draft.field === 'rgb'
+              ? 'Enter three whole numbers from 0 to 255.' : 'Use a hue from 0 to 360 and two percentages from 0 to 100.'}
+          </p>}
         </div>
       </ToolCard>
 
       <ToolCard className="p-6">
         <p className="text-sm font-medium mb-4">Copy formats</p>
         <div className="space-y-3">
-          {Object.entries(formats).map(([label, value]) => (
+          {draft?.invalid ? <p className="text-sm text-muted-foreground">Finish editing the color to copy it.</p> : Object.entries(formats).map(([label, value]) => (
             <div key={label} className="flex items-center justify-between gap-4 py-2 border-b border-border/20">
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase">{label}</p>
@@ -269,21 +220,24 @@ function ColorSlider({
 }
 
 function ColorField({
-  label, value, onChange, prefix = '', suffix = '',
+  label, value, invalid, onChange, onBlur, prefix = '', suffix = '',
 }: {
-  label: string; value: string; onChange: (v: string) => void; prefix?: string; suffix?: string;
+  label: string; value: string; invalid: boolean; onBlur: () => void; onChange: (v: string) => void; prefix?: string; suffix?: string;
 }) {
   return (
     <div>
       <label className="text-xs text-muted-foreground">{label}</label>
       <div className="flex items-center gap-1 mt-1">
-        {prefix && <span className="text-sm font-mono text-muted-foreground">{prefix}</span>}
+        {prefix && !value.trim().toLowerCase().startsWith(prefix) && <span className="text-sm font-mono text-muted-foreground">{prefix}</span>}
         <input
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="flex-1 px-3 py-2 rounded-lg bg-secondary font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          aria-label={label}
+          aria-invalid={invalid}
+          onBlur={onBlur}
+          className="min-w-0 flex-1 px-3 py-2 rounded-lg bg-secondary font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary"
         />
-        {suffix && <span className="text-sm font-mono text-muted-foreground">{suffix}</span>}
+        {suffix && !value.trim().toLowerCase().startsWith(prefix) && <span className="text-sm font-mono text-muted-foreground">{suffix}</span>}
       </div>
     </div>
   );

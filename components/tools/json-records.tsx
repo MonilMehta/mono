@@ -25,9 +25,9 @@ export function JsonRecords({ sets }: { sets: [string, Row[]][] }) {
   const current = Math.min(page, pages - 1);
   return <section className="records-panel">
     <div className="records-toolbar">
-      <label>Records<select value={index} onChange={event => { setIndex(Number(event.target.value)); setPage(0); }}>{sets.map(([key], i) => <option value={i} key={key}>{key}</option>)}</select></label>
+      <label>Records<select value={index} onChange={event => { setIndex(Number(event.target.value)); setPage(0); setFilter(''); }}>{sets.map(([key], i) => <option value={i} key={key}>{key}</option>)}</select></label>
       <input aria-label="Filter rows" placeholder="Filter rows…" value={filter} onChange={event => { setFilter(event.target.value); setPage(0); }} />
-      <CopyButton text={() => jsonToCsv(filtered)} label="Copy CSV" className="inline-flex items-center gap-2" />
+      {filtered.length > 0 && columns.length > 0 && <CopyButton text={() => jsonToCsv(filtered, ',', columns)} label="Copy CSV" className="inline-flex items-center gap-2" />}
     </div>
     <div className="records-scroll"><table><thead><tr>{columns.map(col => <th key={col}>{col}</th>)}</tr></thead><tbody>
       {filtered.slice(current * 30, current * 30 + 30).map((row, i) => <tr key={i}>{columns.map(col => <td key={col}>{Object.hasOwn(row, col) ? typeof row[col] === 'string' ? row[col] as string : JSON.stringify(row[col]) : '—'}</td>)}</tr>)}

@@ -373,7 +373,7 @@
   }
 }
 
-@media (max-width: 700px) {
+@container (max-width: 680px) {
   .documentBar {
     padding: 12px;
     gap: 12px;

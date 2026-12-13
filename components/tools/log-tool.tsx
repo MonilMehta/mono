@@ -4,7 +4,7 @@ import type { ToolProps } from '@/lib/paste-routing';
 
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
+import { ToolCard, ToolTextarea, ToolBar, ToolChip } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
 import { parseLogs, groupErrors, type LogLevel } from '@/lib/log-utils';
 import { formatCleanStack, parseStackTrace } from '@/lib/stack-utils';
@@ -22,13 +22,13 @@ const levelColor: Record<LogLevel, string> = {
 };
 
 export default function LogTool({ initial }: ToolProps) {
-  const [tab, setTab] = useState<WorkspaceTab>('logs');
+  const [input, setInput] = useState(initial?.text ?? '');
   const searchParams = useSearchParams();
   const requestedTool = searchParams.get('tool');
+  const startTab = requestedTool === 'stack' || /^\s*\w*Error:[^\n]*\n\s*at\s/.test(initial?.text ?? '') ? 'stack' : 'logs';
+  const [tab, setTab] = useState<WorkspaceTab>(startTab);
 
-  useEffect(() => {
-    setTab(requestedTool === 'stack' ? 'stack' : 'logs');
-  }, [requestedTool]);
+  useEffect(() => { setTab(startTab); }, [startTab]);
 
   return (
     <div className="w-full space-y-4">
@@ -36,13 +36,14 @@ export default function LogTool({ initial }: ToolProps) {
         <ToolChip active={tab === 'logs'} onClick={() => setTab('logs')}>Logs</ToolChip>
         <ToolChip active={tab === 'stack'} onClick={() => setTab('stack')}>Stack Trace</ToolChip>
       </div>
-      {tab === 'logs' ? <LogsPanel initial={initial} /> : <StackPanel />}
+      {tab === 'logs' ? <LogsPanel input={input} setInput={setInput} /> : <StackPanel input={input} setInput={setInput} />}
     </div>
   );
 }
 
-function LogsPanel({ initial }: ToolProps) {
-  const [input, setInput] = useState(initial?.text ?? '');
+type PanelProps = { input: string; setInput: (value: string) => void };
+
+function LogsPanel({ input, setInput }: PanelProps) {
   const [filter, setFilter] = useState<LogLevel | 'all'>('all');
   const [showGroups, setShowGroups] = useState(false);
   const entries = useMemo(() => (input.trim() ? parseLogs(input) : []), [input]);
@@ -54,8 +55,8 @@ function LogsPanel({ initial }: ToolProps) {
       <ToolCard minHeight="min-h-48">
         <ToolTextarea value={input} onChange={setInput} placeholder={`2024-01-15T10:22:01Z INFO Server started\n2024-01-15T10:22:05Z ERROR Failed to connect {"host":"db","code":"ECONNREFUSED"}\n    at connect (/app/db.js:42:11)\n2024-01-15T10:22:06Z WARN Retrying…`} />
         <ToolBar>
-          <span className="text-xs text-muted-foreground">{entries.length ? `${entries.length} entries` : 'Paste messy logs'}</span>
-          {input && <button onClick={() => setInput('')} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>}
+          <span className="text-xs text-muted-foreground">{entries.length ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : 'Paste messy logs'}</span>
+          {input && <button onClick={() => { setInput(''); setFilter('all'); setShowGroups(false); }} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>}
         </ToolBar>
       </ToolCard>
 
@@ -86,7 +87,7 @@ function LogsPanel({ initial }: ToolProps) {
               ))}
               {filtered.length === 0 && <p className="text-sm text-muted-foreground p-4">No entries for this filter.</p>}
             </div>
-            <ToolBar><span className="text-xs text-muted-foreground">{filtered.length} shown</span><CopyButton text={filtered.map((entry) => entry.raw).join('\n')} size={14} title="Copy filtered" /></ToolBar>
+            <ToolBar><span className="text-xs text-muted-foreground">{filtered.length} shown</span>{filtered.length > 0 && <CopyButton text={filtered.map((entry) => entry.raw).join('\n')} size={14} title="Copy filtered" />}</ToolBar>
           </ToolCard>
         </>
       )}
@@ -94,12 +95,11 @@ function LogsPanel({ initial }: ToolProps) {
   );
 }
 
-function StackPanel() {
-  const [input, setInput] = useState('');
+function StackPanel({ input, setInput }: PanelProps) {
   const [appOnly, setAppOnly] = useState(true);
   const [compact, setCompact] = useState(false);
   const parsed = useMemo(() => (input.trim() ? parseStackTrace(input) : null), [input]);
-  const cleaned = useMemo(() => (parsed ? formatCleanStack(parsed, appOnly) : ''), [parsed, appOnly]);
+  const cleaned = useMemo(() => (parsed ? formatCleanStack(parsed, appOnly, compact) : ''), [parsed, appOnly, compact]);
   const frames = parsed ? (appOnly ? parsed.frames.filter((frame) => frame.isApp) : parsed.frames) : [];
 
   return (

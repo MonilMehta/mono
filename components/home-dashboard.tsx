@@ -1,13 +1,18 @@
 'use client';
 
 import { animate, AnimatePresence, motion, type PanInfo, useMotionTemplate, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
-import { Archive, ArrowUp, Braces, CheckCircle2, Circle, ExternalLink, FileText, GitPullRequest, ImagePlus, Link2, Paperclip, PenTool, RotateCcw, Search, Terminal, X } from 'lucide-react';
+import { Archive, ArrowUp, Braces, LayoutGrid, List, CheckCircle2, Circle, ExternalLink, FileText, GitPullRequest, ImagePlus, Link2, PenTool, RotateCcw, Search, Terminal, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { GitHubInbox, GitHubPage, type useGitHubInbox } from './github-inbox';
+import { taskStates, type Match } from '@/lib/github-inbox';
+import { TaskEditor } from './task-editor';
+import type { ToolProps } from '@/lib/paste-routing';
 import { createPortal } from 'react-dom';
 import { changedRecords, mergeRecords } from '@/lib/artifact-sync';
 import { boardPlacement, boardPosition, nextBoardLayer, BOARD_CARD_WIDTH, type BoardPosition } from '@/lib/task-board';
 
 type ArtifactKind = 'note' | 'image' | 'json' | 'request' | 'svg' | 'github';
+type DropTarget = 'archive' | 'completed' | 'basket';
 type Priority = 'p0' | 'p1' | 'p2';
 
 type ArtifactRecord = {
@@ -19,6 +24,7 @@ type ArtifactRecord = {
   priority?: Priority;
   archived?: boolean;
   completed?: boolean;
+  deleted?: boolean;
   stackId?: string;
   sourceUrl?: string;
   sourceRepo?: string;
@@ -46,31 +52,14 @@ type DragPreview = {
   focused: boolean;
 };
 
-type GitHubResult = {
-  id: number;
-  title: string;
-  html_url: string;
-  repository_url: string;
-  number: number;
-  pull_request?: unknown;
-  section: 'review' | 'assigned' | 'authored';
-};
-
-const GITHUB_SECTIONS = [
-  { id: 'review', label: 'Review requested' },
-  { id: 'assigned', label: 'Assigned' },
-  { id: 'authored', label: 'Authored PRs & issues' },
-] as const;
-
 const DB_NAME = 'mono-home';
 const STORE_NAME = 'todos';
 const SYNC_CHANNEL_NAME = `${DB_NAME}-sync`;
 const SETTLE_ANGLES = [-1.2, 0.8, -0.45, 1.05, -0.7, 0.4];
 const PRIORITIES: Priority[] = ['p0', 'p1', 'p2'];
 const FOCUS_LIMIT = 3;
-const BOARD_CONTENT_TOP = 132;
+const taskDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 const FOCUS_CARD_HEIGHT = 76;
-const FOCUS_DIVIDER_TOP = 168;
 const CARD_SPRING = { type: 'spring', stiffness: 450, damping: 38 } as const;
 const PRIORITY_COLORS: Record<Priority, string> = {
   p0: '#475e50',
@@ -152,7 +141,7 @@ function formatArtifactText(artifact: Artifact) {
 
 function makeRoomForFocus(artifacts: Artifact[], incomingStackKey: string): Artifact[] {
   const focusedStackKeys = Array.from(new Set(artifacts
-    .filter((artifact) => !artifact.archived && !artifact.completed && (artifact.priority ?? 'p2') === 'p0')
+    .filter((artifact) => !artifact.deleted && !artifact.archived && !artifact.completed && (artifact.priority ?? 'p2') === 'p0')
     .map((artifact) => artifact.stackId ?? artifact.id)))
     .filter((key) => key !== incomingStackKey);
   if (focusedStackKeys.length < FOCUS_LIMIT) return artifacts;
@@ -160,23 +149,6 @@ function makeRoomForFocus(artifacts: Artifact[], incomingStackKey: string): Arti
   return artifacts.map((artifact): Artifact => (artifact.stackId ?? artifact.id) === displacedStackKey
     ? { ...artifact, priority: 'p1' }
     : artifact);
-}
-
-async function githubRequestError(response: Response, action: string) {
-  const payload = await response.json().catch(() => null) as { message?: string } | null;
-  if (response.status === 401) {
-    return new Error('GitHub rejected this token (401). It may be expired, revoked, or issued for a different GitHub host.');
-  }
-  if (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0') {
-    return new Error('GitHub’s API rate limit has been reached. Wait for it to reset, then try again.');
-  }
-  if (response.status === 403) {
-    const permissions = response.headers.get('x-accepted-github-permissions');
-    return new Error(permissions
-      ? `The token is valid, but it cannot ${action}. GitHub requires: ${permissions}.`
-      : `The token is valid, but GitHub denied access to ${action}. Check its repository selection and organization approval.`);
-  }
-  return new Error(payload?.message ? `GitHub: ${payload.message}` : `GitHub could not ${action} (${response.status}).`);
 }
 
 function KindMark({ kind }: { kind: ArtifactKind }) {
@@ -205,8 +177,8 @@ function StudioCard({ kind, label, meta, priority, text, image, imageAlt, focuse
   return (
     <article className={`task-paper ${focused ? 'is-focused' : ''}`} style={{ height: focused ? FOCUS_CARD_HEIGHT : taskCardHeight(kind) }}>
       <div className="task-paper-heading">
-        <span className="task-priority">{priority.toUpperCase()}</span>
-        <KindMark kind={kind} />
+        <span className="task-priority" data-level={priority}>{priority.toUpperCase()}</span>
+        {focused && <KindMark kind={kind} />}
         <span className="sr-only">{label}</span>
       </div>
       {focused ? <p className="task-focus-title">{text?.split('\n')[0]}</p> : image ? (
@@ -219,40 +191,79 @@ function StudioCard({ kind, label, meta, priority, text, image, imageAlt, focuse
       ) : (
         <pre className="task-paper-code">{text}</pre>
       )}
-      {!focused && <div className="task-paper-meta"><KindMark kind={kind} /><span>{meta === 'Just now' ? label : meta}</span></div>}
+      {!focused && <div className="task-paper-meta"><KindMark kind={kind} /><span>{meta}</span></div>}
     </article>
   );
 }
 
-export function HomeDashboard() {
+type DashboardProps = Required<Pick<ToolProps, 'openTool'>> & {
+  inbox: ReturnType<typeof useGitHubInbox>;
+  isInbox: boolean;
+  navigate: (page: 'tasks') => void;
+};
+
+export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardProps) {
+  const [view, setView] = useState<'board' | 'list'>('board');
+  const [editingId, setEditingId] = useState<string>();
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [draft, setDraft] = useState('');
   const [pendingImage, setPendingImage] = useState<File | null>(null);
   const [pendingImageUrl, setPendingImageUrl] = useState<string>();
+  useEffect(() => () => {
+    if (pendingImageUrl) URL.revokeObjectURL(pendingImageUrl);
+  }, [pendingImageUrl]);
   const [draftPriority, setDraftPriority] = useState<Priority>('p1');
   const [cardQuery, setCardQuery] = useState('');
   const [isReady, setIsReady] = useState(false);
+  const [shred, setShred] = useState(0);
+  useEffect(() => {
+    if (!shred) return;
+    const timer = setTimeout(() => setShred(0), 880);
+    return () => clearTimeout(timer);
+  }, [shred]);
   const [discardingId, setDiscardingId] = useState<string>();
   const [draggingId, setDraggingId] = useState<string>();
-  const [dragAtBin, setDragAtBin] = useState(false);
-  const [dragAtArchive, setDragAtArchive] = useState(false);
+  const [dropTarget, setDropTarget] = useState<DropTarget>();
   const [stackTargetId, setStackTargetId] = useState<string>();
   const [dragPreview, setDragPreview] = useState<DragPreview>();
-  const [drawerView, setDrawerView] = useState<'archive' | 'completed' | null>(null);
-  const [githubOpen, setGithubOpen] = useState(false);
-  const [githubUsername, setGithubUsername] = useState('');
-  const [githubToken, setGithubToken] = useState('');
-  const [githubConnectedUsername, setGithubConnectedUsername] = useState('');
-  const [githubResults, setGithubResults] = useState<GitHubResult[]>([]);
-  const [githubLoading, setGithubLoading] = useState(false);
-  const [githubError, setGithubError] = useState('');
+  const [drawerView, setDrawerView] = useState<'archive' | 'completed' | 'trash' | null>(null);
+  const sheetOpen = !isInbox && isReady && drawerView !== null;
+  useEffect(() => {
+    if (!isInbox) return;
+    setEditingId(undefined);
+    setDrawerView(null);
+  }, [isInbox]);
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const trigger = document.activeElement;
+    const sheet = document.querySelector<HTMLElement>('.task-sheet');
+    const shell = document.querySelector<HTMLElement>('.app-shell');
+    if (!sheet || !shell) return;
+    shell.inert = true;
+    sheet.querySelector('button')?.focus();
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setDrawerView(null);
+    };
+    window.addEventListener('keydown', dismiss);
+    return () => {
+      window.removeEventListener('keydown', dismiss);
+      shell.inert = false;
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    };
+  }, [sheetOpen]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const binRef = useRef<HTMLDivElement>(null);
+  const completeRef = useRef<HTMLButtonElement>(null);
+  const basketRef = useRef<HTMLButtonElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [boardWidth, setBoardWidth] = useState(0);
+  const query = cardQuery.trim().toLowerCase();
+  const showList = view === 'list' || Boolean(query);
   const reducedMotion = useReducedMotion();
   const archiveRef = useRef<HTMLButtonElement>(null);
-  const dragProxyRefs = useRef(new Map<string, HTMLDivElement>());
+  const dragProxyRefs = useRef(new Map<string, HTMLButtonElement>());
+  const movedCard = useRef(false);
   const dragOriginRef = useRef({ x: 0, y: 0 });
   const dragSessionRef = useRef(0);
   const instantMoveRef = useRef(false);
@@ -329,13 +340,26 @@ export function HomeDashboard() {
   }, []);
 
   useEffect(() => {
+    try {
+      const preference = localStorage.getItem('mono-task-view');
+      if (preference === 'list' || (!preference && matchMedia('(max-width: 639px)').matches)) setView('list');
+    } catch { /* Use the default board if storage is unavailable. */ }
+  }, []);
+
+  function changeView(next: 'board' | 'list') {
+    setCardQuery('');
+    setView(next);
+    try { localStorage.setItem('mono-task-view', next); } catch { /* Session only. */ }
+  }
+
+  useEffect(() => {
     const board = boardRef.current;
     if (!board) return;
     const observer = new ResizeObserver(() => setBoardWidth(board.clientWidth));
     observer.observe(board);
     setBoardWidth(board.clientWidth);
     return () => observer.disconnect();
-  }, []);
+  }, [showList, isInbox]);
 
   function commitArtifacts(update: (current: Artifact[]) => Artifact[]) {
     if (!isReady) return;
@@ -357,7 +381,9 @@ export function HomeDashboard() {
   }
 
   useEffect(() => {
+    if (isInbox) return;
     const handlePaste = (event: ClipboardEvent) => {
+      if (document.querySelector('[role=dialog], dialog[open]')) return;
       const image = Array.from(event.clipboardData?.files ?? []).find((file) => file.type.startsWith('image/'));
       if (!image) return;
       event.preventDefault();
@@ -365,16 +391,14 @@ export function HomeDashboard() {
     };
     window.addEventListener('paste', handlePaste);
     return () => window.removeEventListener('paste', handlePaste);
-  }, []);
+  }, [isInbox]);
 
   function setAttachment(file: File) {
-    if (pendingImageUrl) URL.revokeObjectURL(pendingImageUrl);
     setPendingImage(file);
     setPendingImageUrl(URL.createObjectURL(file));
   }
 
   function clearAttachment() {
-    if (pendingImageUrl) URL.revokeObjectURL(pendingImageUrl);
     setPendingImage(null);
     setPendingImageUrl(undefined);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -404,10 +428,15 @@ export function HomeDashboard() {
       }, ...prepared];
     });
     setDraft('');
-    setPendingImage(null);
-    setPendingImageUrl(undefined);
+    setCardQuery('');
+    clearAttachment();
     setDraftPriority('p1');
-    if (fileInputRef.current) fileInputRef.current.value = '';
+  }
+
+  function editArtifact(id: string, text: string) {
+    commitArtifacts(current => current.map(item => item.id === id ? {
+      ...item, text, kind: item.kind === 'github' ? 'github' : detectKind(text, Boolean(item.image)),
+    } : item));
   }
 
   function cyclePriority(priority: Priority) {
@@ -435,7 +464,7 @@ export function HomeDashboard() {
   function archiveArtifacts(ids: string[]) {
     commitArtifacts((current) => current.map((artifact) => ids.includes(artifact.id) ? { ...artifact, archived: true, completed: false } : artifact));
     setDraggingId(undefined);
-    setDragAtArchive(false);
+    setDropTarget(undefined);
     setDragPreview(undefined);
   }
 
@@ -443,8 +472,14 @@ export function HomeDashboard() {
     commitArtifacts((current) => current.map((artifact) => ids.includes(artifact.id) ? { ...artifact, archived: false, completed: true } : artifact));
     setDiscardingId(undefined);
     setDraggingId(undefined);
-    setDragAtBin(false);
+    setDropTarget(undefined);
     setDragPreview(undefined);
+  }
+
+  function deleteArtifacts(ids: string[]) {
+    commitArtifacts(current => current.map(item => ids.includes(item.id)
+      ? { ...item, deleted: true, archived: false, completed: false } : item));
+    setEditingId(undefined);
   }
 
   function restoreArtifacts(ids: string[]) {
@@ -453,7 +488,7 @@ export function HomeDashboard() {
       const prepared = restored && (restored.priority ?? 'p2') === 'p0'
         ? makeRoomForFocus(current, restored.stackId ?? restored.id)
         : current;
-      return prepared.map((artifact) => ids.includes(artifact.id) ? { ...artifact, archived: false, completed: false } : artifact);
+      return prepared.map((artifact) => ids.includes(artifact.id) ? { ...artifact, deleted: false, archived: false, completed: false } : artifact);
     });
   }
 
@@ -471,96 +506,44 @@ export function HomeDashboard() {
     });
   }
 
-  async function connectGithub() {
-    let username = githubUsername.trim().replace(/^@/, '');
-    const token = githubToken.replace(/\s+/g, '');
-    if (!username && !token) return;
-    setGithubLoading(true);
-    setGithubError('');
-    try {
-      const headers: HeadersInit = {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      };
-      if (token) {
-        const viewerResponse = await fetch('https://api.github.com/user', { headers });
-        if (!viewerResponse.ok) throw await githubRequestError(viewerResponse, 'authenticate');
-        const viewer = await viewerResponse.json() as { login: string };
-        if (!username) {
-          username = viewer.login;
-          setGithubUsername(viewer.login);
-        }
-      }
-      const queries = [
-        { section: 'review' as const, query: `is:open is:pr review-requested:${username}` },
-        { section: 'assigned' as const, query: `is:open assignee:${username}` },
-        { section: 'authored' as const, query: `is:open author:${username}` },
-      ];
-      const responses = await Promise.all(queries.map(({ query }) => fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(query)}&per_page=8`, {
-        headers,
-      })));
-      const failedResponse = responses.find((response) => !response.ok);
-      if (failedResponse) throw await githubRequestError(failedResponse, 'search issues and pull requests');
-      const payloads = await Promise.all(responses.map((response) => response.json() as Promise<{ items: GitHubResult[] }>));
-      setGithubResults(payloads.flatMap((payload, index) => payload.items.map((item) => ({
-        ...item,
-        section: queries[index].section,
-      }))));
-      setGithubConnectedUsername(username);
-    } catch (error) {
-      setGithubError(error instanceof Error ? error.message : 'Unable to reach GitHub.');
-    } finally {
-      setGithubLoading(false);
-    }
-  }
-
-  function disconnectGithub() {
-    setGithubConnectedUsername('');
-    setGithubToken('');
-    setGithubResults([]);
-    setGithubError('');
-  }
-
-  function pinGithubItem(item: GitHubResult) {
-    if (!isReady) return;
-    const repo = item.repository_url.split('/').slice(-2).join('/');
-    commitArtifacts((current) => [{
-      id: crypto.randomUUID(),
-      text: item.title,
-      createdAt: Date.now(),
-      boardLayer: nextBoardLayer(current),
-      kind: 'github',
-      priority: 'p1',
-      archived: false,
-      completed: false,
-      sourceUrl: item.html_url,
-      sourceRepo: repo,
-      sourceNumber: item.number,
-      sourceType: item.pull_request ? 'pull request' : 'issue',
-    }, ...current]);
-    setGithubResults((current) => current.filter((result) => result.id !== item.id));
+  function pinGithubItems(items: Match[], priority: Priority) {
+    commitArtifacts(current => {
+      const linked = taskStates(current);
+      const layer = nextBoardLayer(current);
+      const additions = items.filter(item => !linked.has(item.html_url)).map((item, index): Artifact => ({
+        id: crypto.randomUUID(),
+        text: item.title,
+        createdAt: Date.now() - index,
+        boardLayer: layer + index,
+        kind: 'github', priority,
+        sourceUrl: item.html_url,
+        sourceRepo: item.repo,
+        sourceNumber: item.number,
+        sourceType: item.pull_request ? 'pull request' : 'issue',
+      }));
+      return [...additions, ...current];
+    });
+    setCardQuery('');
   }
 
   function getPreviewPosition(point: PanInfo['point']) {
     return { x: point.x - dragOffsetRef.current.x, y: point.y - dragOffsetRef.current.y };
   }
 
-  function isNearBin(point: PanInfo['point']) {
-    const bounds = binRef.current?.getBoundingClientRect();
-    return Boolean(bounds && point.x >= bounds.left && point.x <= bounds.right && point.y >= bounds.top && point.y <= bounds.bottom);
-  }
+  const dropRefs = { completed: completeRef, archive: archiveRef, basket: basketRef };
 
-  function isNearArchive(point: PanInfo['point']) {
-    const bounds = archiveRef.current?.getBoundingClientRect();
-    return Boolean(bounds && point.x >= bounds.left - 8 && point.x <= bounds.right + 8 && point.y >= bounds.top - 8 && point.y <= bounds.bottom + 8);
+  function dropTargetAt(point: PanInfo['point']): DropTarget | undefined {
+    for (const target of ['completed', 'archive', 'basket'] as const) {
+      const bounds = dropRefs[target].current?.getBoundingClientRect();
+      if (bounds && point.x >= bounds.left && point.x <= bounds.right && point.y >= bounds.top && point.y <= bounds.bottom) return target;
+    }
   }
 
   function stackTargetAt(point: PanInfo['point'], memberIds: string[]) {
     let target: Artifact | undefined;
     let highestLayer = -1;
     for (const artifact of artifactsRef.current) {
-      if (artifact.archived || artifact.completed || memberIds.includes(artifact.id)) continue;
+      if (artifact.deleted || artifact.archived || artifact.completed || memberIds.includes(artifact.id)) continue;
       const card = dragProxyRefs.current.get(artifact.id)?.parentElement;
       const bounds = card?.getBoundingClientRect();
       const layer = Number(card?.style.zIndex ?? -1);
@@ -585,7 +568,7 @@ export function HomeDashboard() {
     linkOnDropRef.current = link;
     previewX.set(bounds.left + (info?.offset.x ?? 0)); previewY.set(bounds.top + (info?.offset.y ?? 0));
     setDraggingId(preview.id); setDiscardingId(undefined);
-    setDragAtBin(false); setDragAtArchive(false); setStackTargetId(undefined);
+    setDropTarget(undefined); setStackTargetId(undefined);
     setDragPreview(preview);
     const boardLayer = nextBoardLayer(artifactsRef.current);
     commitArtifacts((current) => current.map((item) => preview.memberIds.includes(item.id) ? { ...item, boardLayer } : item));
@@ -604,22 +587,27 @@ export function HomeDashboard() {
     });
   }
 
-  function putAwayCard(preview: DragPreview, destination: 'archive' | 'completed') {
-    const bounds = (destination === 'archive' ? archiveRef.current : binRef.current)?.getBoundingClientRect();
+  function putAwayCard(preview: DragPreview, destination: DropTarget) {
+    const bounds = dropRefs[destination].current?.getBoundingClientRect();
     if (!bounds) return;
     const session = dragSessionRef.current;
-    setDragAtBin(destination === 'completed'); setDragAtArchive(destination === 'archive');
+    setDropTarget(destination);
     setStackTargetId(undefined); setDiscardingId(preview.id);
     void animate(previewTilt, 0, reducedMotion ? { duration: 0 } : CARD_SPRING);
-    commitArtifacts((current) => current.map((item) => preview.memberIds.includes(item.id)
-      ? { ...item, archived: destination === 'archive', completed: destination === 'completed' } : item));
+    if (destination === 'basket') {
+      deleteArtifacts(preview.memberIds);
+      if (!reducedMotion) setShred(n => n + 1);
+    } else {
+      commitArtifacts(current => current.map(item => preview.memberIds.includes(item.id)
+        ? { ...item, archived: destination === 'archive', completed: destination === 'completed' } : item));
+    }
     const transition = { duration: reducedMotion ? 0.1 : 0.32, ease: [0.77, 0, 0.175, 1] as const };
     void Promise.all([
       animate(previewX, reducedMotion ? previewX.get() : bounds.left + bounds.width / 2 - preview.width / 2, transition),
-      animate(previewY, reducedMotion ? previewY.get() : bounds.top + (destination === 'archive' ? bounds.height / 2 : 34) - preview.height / 2, transition),
+      animate(previewY, reducedMotion ? previewY.get() : bounds.top + bounds.height * (destination === 'basket' ? 0.25 : 0.5) - preview.height / 2, transition),
     ]).then(() => {
       if (session !== dragSessionRef.current) return;
-      setDiscardingId(undefined); setDraggingId(undefined); setDragAtBin(false); setDragAtArchive(false); setDragPreview(undefined);
+      setDiscardingId(undefined); setDraggingId(undefined); setDropTarget(undefined); setDragPreview(undefined);
     });
   }
 
@@ -628,14 +616,12 @@ export function HomeDashboard() {
     previewX.set(position.x);
     previewY.set(position.y);
     if (!reducedMotion) void animate(previewTilt, Math.max(-4, Math.min(4, info.velocity.x / 250)), CARD_SPRING);
-    const nearBin = isNearBin(info.point);
-    setDragAtBin(nearBin);
-    const nearArchive = !nearBin && isNearArchive(info.point);
-    setDragAtArchive(nearArchive);
-    if (!reducedMotion && (nearBin !== dragAtBin || nearArchive !== dragAtArchive)) {
-      void animate(previewScale, nearBin || nearArchive ? 0.94 : 1.03, CARD_SPRING);
+    const target = dropTargetAt(info.point);
+    setDropTarget(target);
+    if (!reducedMotion && target !== dropTarget) {
+      void animate(previewScale, target ? 0.94 : 1.03, CARD_SPRING);
     }
-    setStackTargetId(linkOnDropRef.current && !nearBin && !nearArchive && dragPreview
+    setStackTargetId(linkOnDropRef.current && !target && dragPreview
       ? stackTargetAt(info.point, dragPreview.memberIds)?.id : undefined);
   }
 
@@ -643,12 +629,9 @@ export function HomeDashboard() {
     if (!dragPreview) return;
     const session = dragSessionRef.current;
     setStackTargetId(undefined);
-    if (isNearBin(info.point)) {
-      putAwayCard(dragPreview, 'completed');
-      return;
-    }
-    if (isNearArchive(info.point)) {
-      putAwayCard(dragPreview, 'archive');
+    const destination = dropTargetAt(info.point);
+    if (destination) {
+      putAwayCard(dragPreview, destination);
       return;
     }
     // Free placement is the default; linking remains an explicit Shift-drag.
@@ -665,26 +648,30 @@ export function HomeDashboard() {
     const bounds = board?.getBoundingClientRect();
     if (board && bounds && info.point.x >= bounds.left && info.point.x <= bounds.right && info.point.y >= bounds.top && info.point.y <= bounds.bottom) {
       const position = getPreviewPosition(info.point);
-      const savedPosition = boardPosition(position.x - bounds.left - board.clientLeft, position.y - bounds.top - board.clientTop - BOARD_CONTENT_TOP, board.clientWidth, board.clientHeight - BOARD_CONTENT_TOP, taskCardHeight(dragPreview.kind));
+      const savedPosition = boardPosition(position.x - bounds.left - board.clientLeft, position.y - bounds.top - board.clientTop - boardContentTop, board.clientWidth, board.clientHeight - boardContentTop, taskCardHeight(dragPreview.kind));
       if (!dragPreview.focused) commitArtifacts((current) => current.map((item) => dragPreview.memberIds.includes(item.id)
         ? { ...item, boardPosition: savedPosition } : item));
       const placed = boardPlacement(0, board.clientWidth, savedPosition);
       // Use the saved destination, never an intermediate layout-animation frame.
       settleCard(dragPreview.focused ? dragOriginRef.current : {
         x: bounds.left + board.clientLeft + placed.left,
-        y: bounds.top + board.clientTop + BOARD_CONTENT_TOP + placed.top,
+        y: bounds.top + board.clientTop + boardContentTop + placed.top,
       }, info.velocity, session);
     } else {
       settleCard(dragOriginRef.current, info.velocity, session);
     }
-    setDragAtBin(false);
-    setDragAtArchive(false);
+    setDropTarget(undefined);
   }
 
-  const activeArtifacts = artifacts.filter((artifact) => !artifact.archived && !artifact.completed);
+  const activeArtifacts = artifacts.filter((artifact) => !artifact.deleted && !artifact.archived && !artifact.completed);
+  const editing = activeArtifacts.find(item => item.id === editingId);
+  const matches = !query ? activeArtifacts : activeArtifacts.filter(item =>
+    [item.text, item.sourceRepo, item.sourceNumber, item.kind, item.priority, item.sourceType].join(' ').toLowerCase().includes(query)
+  );
   const archivedArtifacts = artifacts.filter((artifact) => artifact.archived);
   const completedArtifacts = artifacts.filter((artifact) => artifact.completed);
-  const drawerArtifacts = drawerView === 'completed' ? completedArtifacts : archivedArtifacts;
+  const trash = artifacts.filter(artifact => artifact.deleted);
+  const drawerArtifacts = drawerView === 'trash' ? trash : drawerView === 'completed' ? completedArtifacts : archivedArtifacts;
   const artifactGroups = new Map<string, Artifact[]>();
   activeArtifacts.forEach((artifact) => {
     const key = artifact.stackId ?? artifact.id;
@@ -695,291 +682,264 @@ export function HomeDashboard() {
     ...group.filter((artifact) => artifact.id !== stackId),
   ]);
   const focusGroups = activeGroups.filter((group) => (group[0].priority ?? 'p2') === 'p0').slice(0, FOCUS_LIMIT);
+  // Leave room for the Today row only when it holds a task. Positions stay relative to the wall.
+  const boardContentTop = focusGroups.length ? 132 : 58;
   const focusedIds = new Set(focusGroups.flatMap((group) => group.map((artifact) => artifact.id)));
-  const wallArtifacts = activeGroups.filter((group) => !focusedIds.has(group[0].id)).map((group) => group[0]);
-  const wallItems = wallArtifacts;
+  const wallItems = activeGroups.filter((group) => !focusedIds.has(group[0].id)).map((group) => group[0]);
   const boardItems = [...focusGroups.map((group) => group[0]), ...wallItems];
   const focusCardWidth = Math.max(1, (boardWidth - 88) / FOCUS_LIMIT);
   const wallIds = wallItems.map((item) => item.id).join(',');
-  const boardHeight = Math.max(400, ...wallItems.map((item, index) => BOARD_CONTENT_TOP + boardPlacement(index, boardWidth, item.boardPosition).top + taskCardHeight(item.kind ?? 'note') + 80));
+  const boardHeight = Math.max(boardItems.length ? 320 : 0, ...wallItems.map((item, index) => boardContentTop + boardPlacement(index, boardWidth, item.boardPosition).top + taskCardHeight(item.kind ?? 'note') + 56));
 
   useEffect(() => {
-    if (!isReady || !boardWidth) return;
+    if (isInbox || showList || !isReady || !boardWidth) return;
     const positions = new Map<string, BoardPosition>();
-    const occupied = wallItems.filter((item) => item.boardPosition).map((item, index) => boardPlacement(index, boardWidth, item.boardPosition));
+    const occupied = wallItems.filter(item => item.boardPosition).map(item => ({
+      ...boardPlacement(0, boardWidth, item.boardPosition), height: taskCardHeight(item.kind ?? 'note'),
+    }));
     wallItems.filter((item) => !item.boardPosition).forEach((item) => {
+      const height = taskCardHeight(item.kind ?? 'note');
       let slot = 0;
       let point = boardPlacement(slot, boardWidth);
-      while (occupied.some((other) => Math.abs(other.left - point.left) < 240 && Math.abs(other.top - point.top) < 240)) {
+      while (occupied.some(other => Math.abs(other.left - point.left) < BOARD_CARD_WIDTH + 10
+        && other.top < point.top + height + 10 && point.top < other.top + other.height + 10)) {
         point = boardPlacement(++slot, boardWidth);
       }
-      occupied.push(point);
-      positions.set(item.stackId ?? item.id, boardPosition(point.left, point.top, boardWidth, Infinity, taskCardHeight(item.kind ?? 'note')));
+      occupied.push({ ...point, height });
+      positions.set(item.stackId ?? item.id, { ...boardPosition(point.left, point.top, boardWidth, Infinity, height), slot });
     });
     if (positions.size) commitArtifacts((current) => current.map((item) => {
       const position = positions.get(item.stackId ?? item.id);
       return position ? { ...item, boardPosition: position } : item;
     }));
-  // New and restored tasks get an unused starting spot; saved positions never shift.
+  // Only assign slots on insertion. Resizing never rewrites saved positions.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReady, boardWidth, wallIds]);
+  }, [isReady, boardWidth, wallIds, showList, isInbox]);
+
+  const basketActive = dropTarget === 'basket';
+
+  if (isInbox) return (
+    <GitHubPage count={activeArtifacts.length} onTasks={() => navigate('tasks')}>
+      {storageUnavailable && <p role="status">Changes are available in this tab only.</p>}
+      {isReady ? (
+        <GitHubInbox inbox={inbox} states={taskStates(artifacts)} availableToday={FOCUS_LIMIT - focusGroups.length} pin={pinGithubItems} />
+      ) : <p role="status">Opening your inbox…</p>}
+    </GitHubPage>
+  );
 
   return (
     <section className="task-workspace">
       <header className="task-header">
-        <div>
-          <h1>My tasks</h1>
-          {isReady && <p>{activeArtifacts.length ? `${activeArtifacts.length} open` : 'No open tasks'}</p>}
-          {storageUnavailable && <p role="status">Changes are available in this tab only.</p>}
+        <h1>My tasks</h1>
+        <div role="group" aria-label="Task view" className="task-views">
+          <button aria-label="Board" title="Board" aria-pressed={!showList} onClick={() => changeView('board')}><LayoutGrid size={15} /><span>Board</span></button>
+          <button aria-label="List" title="List" aria-pressed={showList} onClick={() => changeView('list')}><List size={17} /><span>List</span></button>
         </div>
-        <div className="task-header-actions">
-          <button onClick={() => setGithubOpen((open) => !open)} className="task-control" aria-label="Open GitHub inbox"><GitPullRequest size={15} /><span>{githubConnectedUsername ? `@${githubConnectedUsername}` : 'GitHub inbox'}</span></button>
-          <label className="task-search"><Search size={15} /><input aria-label="Search tasks" placeholder="Search tasks…" value={cardQuery} onChange={(event) => setCardQuery(event.target.value)} /></label>
-        </div>
+        <label className="task-search">
+          <Search size={15} />
+          <input type="search" aria-label="Search tasks" placeholder="Search tasks…" value={cardQuery} onChange={event => setCardQuery(event.target.value)} />
+        </label>
       </header>
+      {storageUnavailable && <p role="status" className="mb-3 text-sm text-destructive">Changes are available in this tab only.</p>}
 
-      <div className="task-capture">
+      <div className="task-capture" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+        onDrop={event => {
+          if (!event.dataTransfer.files.length) return;
+          event.preventDefault();
+          const file = Array.from(event.dataTransfer.files).find(file => file.type.startsWith('image/'));
+          if (file) setAttachment(file);
+        }}>
         {pendingImageUrl && <div className="task-attachment-preview"><img src={pendingImageUrl} alt="New task attachment" /><button onClick={clearAttachment} aria-label="Remove attachment"><X size={14} /></button></div>}
-        <textarea id="capture-draft" aria-label="Add a task" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Add a thought or attach a screenshot…" rows={2} onKeyDown={(event) => {
-          if (event.key !== 'Enter' || event.shiftKey) return;
+        <textarea id="capture-draft" aria-label="Add a task" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="What needs doing?" rows={1} onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
           if (event.metaKey || event.ctrlKey) setDraftPriority((current) => cyclePriority(current));
           else addArtifact();
         }} />
         <div className="task-capture-actions">
           <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) setAttachment(file); }} />
-          <button onClick={() => fileInputRef.current?.click()} className="task-quiet-button"><ImagePlus size={15} />Attach image</button>
-          <button onClick={() => setDraftPriority((current) => cyclePriority(current))} className="task-quiet-button" aria-label={`Draft priority ${draftPriority}`} title="Command Enter cycles priority">Priority · {draftPriority.toUpperCase()}</button>
-          <button onClick={(event) => addArtifact(event.detail !== 0)} disabled={!isReady || (!draft.trim() && !pendingImage)} className="task-pin-button" aria-label="Pin task"><ArrowUp size={19} /></button>
+          <button onClick={() => fileInputRef.current?.click()} className="task-quiet-button"><ImagePlus size={16} />Attach image</button>
+          <button onClick={() => setDraftPriority((current) => cyclePriority(current))} className="task-quiet-button" aria-label={`Draft priority ${draftPriority}`} title="Change priority (⌘ Enter). P0 pins to Today.">
+            <span className="priority-bars" data-level={draftPriority} aria-hidden="true"><i/><i/><i/></span>
+            {draftPriority.toUpperCase()} · {draftPriority === 'p0' ? 'Today' : draftPriority === 'p1' ? 'Normal' : 'Low'}
+          </button>
+          <button onClick={(event) => addArtifact(event.detail !== 0)} disabled={!isReady || (!draft.trim() && !pendingImage)} className="task-pin-button" aria-label="Pin task" title="Pin task (Enter)"><ArrowUp size={19} /></button>
         </div>
       </div>
 
-      <div className="task-board-frame">
-      <div className="task-board-scroll">
-        <div ref={boardRef} className="cutting-mat" style={{ height: boardHeight }} aria-label="Task board">
-          <div className="mat-heading"><span>Task board</span><span>{boardItems.length} pinned</span></div>
-          <div className="mat-ruler" aria-hidden="true">{Array.from({ length: Math.max(1, Math.floor(boardWidth / 120)) }, (_, index) => <span key={index}>{index * 5}</span>)}</div>
-          <div className="mat-focus-heading"><h2>Today <span>P0</span></h2><span>{focusGroups.length} / {FOCUS_LIMIT}</span></div>
-          <div className="mat-focus-divider" style={{ top: FOCUS_DIVIDER_TOP }} aria-hidden="true" />
-          {!boardItems.length && <div className="task-board-empty"><FileText size={28} strokeWidth={1.3} /><h2>{isReady ? 'Pin your first task' : 'Opening your board…'}</h2><p>Capture a thought above, then arrange it here.</p></div>}
-          <AnimatePresence>
-            {boardItems.map((item, index) => {
-              const kind = item.kind ?? 'note';
-              const members = artifactGroups.get(item.stackId ?? item.id) ?? [item];
-              const memberIds = members.map((member) => member.id);
-              const priority = item.priority ?? 'p2';
-              const label = kind === 'github' ? item.sourceType ?? 'GitHub' : kind;
-              const meta = kind === 'github' ? `${item.sourceRepo?.split('/').pop() ?? 'repo'} #${item.sourceNumber}` : 'Just now';
-              const text = formatArtifactText(item);
-              const angle = SETTLE_ANGLES[index % SETTLE_ANGLES.length];
-              const focusIndex = focusGroups.findIndex((group) => group[0].id === item.id);
-              const focused = focusIndex >= 0;
-              const width = focused ? focusCardWidth : BOARD_CARD_WIDTH;
-              const height = focused ? FOCUS_CARD_HEIGHT : taskCardHeight(kind);
-              const wallPosition = boardPlacement(Math.max(0, index - focusGroups.length), boardWidth, item.boardPosition);
-              const position = focused ? { left: 28 + focusIndex * (focusCardWidth + 16), top: 82 } : { left: wallPosition.left, top: wallPosition.top + BOARD_CONTENT_TOP };
-              const muted = Boolean(cardQuery.trim()) && !`${label} ${meta} ${text}`.toLowerCase().includes(cardQuery.trim().toLowerCase());
-              const stackTarget = stackTargetId === item.id;
-              const preview: DragPreview = { id: item.id, kind, label, meta, text, image: item.imageUrl, imageAlt: item.text, angle, priority, memberIds, height, width, focused };
-              return <motion.div key={item.id} layout="position" transition={reducedMotion || instantMoveRef.current || draggingId === item.id ? { duration: 0 } : CARD_SPRING} className={`board-task ${focused ? 'is-focused' : ''} ${stackTarget ? 'is-stack-target' : ''}`} data-task-id={item.id} style={{ left: position.left, top: position.top, width, height, zIndex: item.boardLayer ?? index + 2, opacity: draggingId === item.id ? 0 : 1 }}>
-                <motion.div initial={arrivingIdRef.current === item.id ? { opacity: 0, transform: reducedMotion ? 'none' : `translateY(-18px) scale(0.97) rotate(${angle - 3}deg)` } : false}
-                  animate={{ opacity: muted ? 0.22 : 1, transform: `translateY(${!reducedMotion && stackTarget ? -4 : 0}px) scale(${!reducedMotion && stackTarget ? 1.02 : 1}) rotate(${angle}deg)` }}
-                  transition={reducedMotion ? { duration: 0.1, transform: { duration: 0 } } : { ...CARD_SPRING, opacity: { duration: 0.12 } }} className="board-task-paper">
-                  {members.length > 1 && <motion.div initial={false} animate={{ transform: `rotate(${!reducedMotion && stackTarget ? 5 : 2}deg)` }} transition={reducedMotion ? { duration: 0 } : CARD_SPRING} className="task-paper-stack" />}
-                  <StudioCard kind={kind} label={label} meta={meta} priority={priority} text={text} image={item.imageUrl} imageAlt={item.text} focused={focused} />
-                  <span className="task-pushpin" aria-hidden="true" />
-                </motion.div>
-                <button onClick={(event) => { instantMoveRef.current = event.detail === 0; cycleArtifactPriority(item.id); }} className="board-priority-control" aria-label={`Change priority of ${item.text}, currently ${priority.toUpperCase()}`} title="Cycle P0 / P1 / P2" />
-                {members.length > 1 && <span className="board-stack-count"><Link2 size={11} />{members.length}</span>}
-                <div className="board-task-actions">
-                  <button onClick={(event) => { if (event.detail === 0 || !pickUpCard(preview)) archiveArtifacts(memberIds); else putAwayCard(preview, 'archive'); }} aria-label={`Archive ${item.text}`} title="Archive"><Archive size={15} /></button>
-                  <button onClick={(event) => { if (event.detail === 0 || !pickUpCard(preview)) completeArtifacts(memberIds); else putAwayCard(preview, 'completed'); }} aria-label={`Complete ${item.text}`} title="Complete"><Circle size={19} /></button>
-                </div>
-                {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="board-source-link" aria-label={`Open ${item.text} on GitHub`}><ExternalLink size={13} /></a>}
-                <motion.div ref={(element) => { if (element) dragProxyRefs.current.set(item.id, element); else dragProxyRefs.current.delete(item.id); }}
-                  className="board-task-drag" role="button" tabIndex={0} aria-label={`Move task: ${item.text}`} title={focused ? 'Change priority to return to the board. Drag to Archive or the bin.' : 'Drag to arrange. Shift-drag to stack. Arrow keys move the task.'}
-                  drag dragSnapToOrigin dragMomentum={false} dragElastic={0}
-                  onKeyDown={(event) => {
-                    instantMoveRef.current = true;
-                    if (focused) {
-                      if (event.key.startsWith('Arrow')) event.preventDefault();
-                      return;
-                    }
-                    const directions: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
-                    const delta = directions[event.key];
-                    if (!delta) return;
-                    event.preventDefault();
-                    const next = boardPosition(position.left + delta[0], position.top + delta[1] - BOARD_CONTENT_TOP, boardWidth, boardHeight - BOARD_CONTENT_TOP, height);
-                    const boardLayer = nextBoardLayer(artifactsRef.current);
-                    commitArtifacts((current) => current.map((member) => memberIds.includes(member.id) ? { ...member, boardPosition: next, boardLayer } : member));
-                  }}
-                  onDragStart={(event, info) => {
-                    pickUpCard(preview, info, 'shiftKey' in event && event.shiftKey);
-                  }}
-                  onDrag={(_event, info) => updateDrag(info)} onDragEnd={(_event, info) => finishDrag(info)} />
-              </motion.div>;
-            })}
-          </AnimatePresence>
-        </div>
-      </div>
-          <motion.div ref={binRef} initial={false} animate={{ transform: reducedMotion ? 'none' : discardingId && dragAtBin ? 'translateY(2px) scale(0.96)' : dragAtBin ? 'translateY(-3px) scale(1.04)' : 'translateY(0px) scale(1)' }} transition={reducedMotion ? { duration: 0 } : CARD_SPRING} className={`task-waste-bin ${dragAtBin ? 'is-active' : ''}`} aria-label="Paper waste bin">
+      <div className={`task-board-frame ${showList ? 'is-list' : ''}`}>
+        {showList ? (
+          <div className="task-list">
+            {query && <div className="task-list-status">
+              <span role="status">{matches.length === 1 ? '1 match' : `${matches.length} matches`}</span>
+              <button onClick={() => setCardQuery('')}>Clear search</button>
+            </div>}
+            {matches.map(item => (
+              <div className="task-list-row" key={item.id}>
+                <button className="task-list-action" aria-label={`Complete ${item.text}`} title="Complete" onClick={() => completeArtifacts([item.id])}><Circle size={19} /></button>
+                <button className="task-list-title" title="Edit task" onClick={() => setEditingId(item.id)}>
+                  {item.imageUrl && <img src={item.imageUrl} alt="" />}
+                  <span>{item.text}</span>
+                </button>
+                {item.sourceUrl && <a href={item.sourceUrl} className="task-list-action" target="_blank" rel="noreferrer" aria-label={`Open ${item.text} on GitHub`}><ExternalLink size={15}/></a>}
+                <button className="task-priority" data-level={item.priority} aria-label={`Change priority of ${item.text}, currently ${item.priority?.toUpperCase()}`} onClick={() => cycleArtifactPriority(item.id)}>{item.priority?.toUpperCase()}</button>
+                <button className="task-list-action" aria-label={`Delete ${item.text}`} title="Move to Trash" onClick={() => deleteArtifacts([item.id])}><Trash2 size={16} /></button>
+                <button className="task-list-action" aria-label={`Archive ${item.text}`} title="Archive" onClick={() => archiveArtifacts([item.id])}><Archive size={16} /></button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="task-board-scroll">
+            <div ref={boardRef} className="cutting-mat" style={{ height: boardHeight }} aria-label="Task board">
+              <div className="mat-heading"><span>Task board</span><span>{boardItems.length} pinned</span></div>
+              <div className="mat-ruler" aria-hidden="true">{Array.from({ length: Math.ceil((boardWidth - 56) / 110) }, (_, index) => <span key={index}>{index * 5}</span>)}</div>
+              <div className="mat-focus-heading"><h2>Today <span>P0</span></h2><span className="mat-slots" title="Pin up to three P0 tasks to Today">
+                {Array.from({ length: FOCUS_LIMIT }, (_, i) => <i key={i} data-filled={i < focusGroups.length} />)}
+                {focusGroups.length} / {FOCUS_LIMIT}
+              </span></div>
+              <div className="mat-focus-divider" style={{ top: boardContentTop + 36 }} aria-hidden="true" />
+              <AnimatePresence>
+                {boardItems.map((item, index) => {
+                  const kind = item.kind ?? 'note';
+                  const members = artifactGroups.get(item.stackId ?? item.id) ?? [item];
+                  const memberIds = members.map((member) => member.id);
+                  const priority = item.priority ?? 'p2';
+                  const label = kind === 'github' ? item.sourceType ?? 'GitHub' : kind;
+                  const meta = kind === 'github' ? `${item.sourceRepo?.split('/').pop() ?? 'repo'} #${item.sourceNumber}` : taskDate.format(item.createdAt);
+                  const text = formatArtifactText(item);
+                  const angle = SETTLE_ANGLES[index % SETTLE_ANGLES.length];
+                  const focusIndex = focusGroups.findIndex((group) => group[0].id === item.id);
+                  const focused = focusIndex >= 0;
+                  const width = focused ? focusCardWidth : BOARD_CARD_WIDTH;
+                  const height = focused ? FOCUS_CARD_HEIGHT : taskCardHeight(kind);
+                  const wallPosition = boardPlacement(Math.max(0, index - focusGroups.length), boardWidth, item.boardPosition);
+                  const position = focused ? { left: 28 + focusIndex * (focusCardWidth + 16), top: 82 } : { left: wallPosition.left, top: wallPosition.top + boardContentTop };
+                  const stackTarget = stackTargetId === item.id;
+                  const preview: DragPreview = { id: item.id, kind, label, meta, text, image: item.imageUrl, imageAlt: item.text, angle, priority, memberIds, height, width, focused };
+                  return <motion.div key={item.id} layout="position" transition={reducedMotion || instantMoveRef.current || draggingId === item.id ? { duration: 0 } : CARD_SPRING} className={`board-task ${focused ? 'is-focused' : ''} ${stackTarget ? 'is-stack-target' : ''}`} data-task-id={item.id} style={{ left: position.left, top: position.top, width, height, zIndex: item.boardLayer ?? index + 2, opacity: draggingId === item.id ? 0 : 1 }}>
+                    <motion.div initial={arrivingIdRef.current === item.id ? { opacity: 0, transform: reducedMotion ? 'none' : `translateY(-18px) scale(0.97) rotate(${angle - 3}deg)` } : false}
+                      animate={{ opacity: 1, transform: `translateY(${!reducedMotion && stackTarget ? -4 : 0}px) scale(${!reducedMotion && stackTarget ? 1.02 : 1}) rotate(${angle}deg)` }}
+                      transition={reducedMotion ? { duration: 0.1, transform: { duration: 0 } } : { ...CARD_SPRING, opacity: { duration: 0.12 } }} className="board-task-paper">
+                      {members.length > 1 && <motion.div initial={false} animate={{ transform: `rotate(${!reducedMotion && stackTarget ? 5 : 2}deg)` }} transition={reducedMotion ? { duration: 0 } : CARD_SPRING} className="task-paper-stack" />}
+                      <StudioCard kind={kind} label={label} meta={meta} priority={priority} text={text} image={item.imageUrl} imageAlt={item.text} focused={focused} />
+                      <span className="task-pushpin" data-priority={priority} aria-hidden="true" />
+                    </motion.div>
+                    <button onClick={(event) => { instantMoveRef.current = event.detail === 0; cycleArtifactPriority(item.id); }} className="board-priority-control" aria-label={`Change priority of ${item.text}, currently ${priority.toUpperCase()}`} title="Cycle P0 / P1 / P2" />
+                    {members.length > 1 && <span className="board-stack-count"><Link2 size={11} />{members.length}</span>}
+                    <div className="board-task-actions">
+                      <button className="delete-task" onClick={() => { if (pickUpCard(preview)) putAwayCard(preview, 'basket'); else deleteArtifacts(memberIds); }}
+                        aria-label={`Delete ${item.text}`} title={members.length > 1 ? `Move all ${members.length} tasks to Trash` : 'Move to Trash'}><Trash2 size={15} /></button>
+                      <button onClick={(event) => { if (event.detail === 0 || !pickUpCard(preview)) archiveArtifacts(memberIds); else putAwayCard(preview, 'archive'); }} aria-label={`Archive ${item.text}`} title="Archive"><Archive size={15} /></button>
+                      <button onClick={(event) => { if (event.detail === 0 || !pickUpCard(preview)) completeArtifacts(memberIds); else putAwayCard(preview, 'completed'); }} aria-label={`Complete ${item.text}`} title="Complete"><Circle size={19} /></button>
+                    </div>
+                    {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="board-source-link" aria-label={`Open ${item.text} on GitHub`}><ExternalLink size={13} /></a>}
+                    <motion.button ref={(element) => { if (element) dragProxyRefs.current.set(item.id, element); else dragProxyRefs.current.delete(item.id); }}
+                      className="board-task-drag" aria-label={`Edit or move ${item.text}`}
+                      onPointerDown={() => { movedCard.current = false; }}
+                      onClick={event => {
+                        if (event.detail === 0 || !movedCard.current) setEditingId(item.id);
+                      }}
+                      title={focused ? 'Click to edit. Change priority to return to the board.' : 'Click to edit. Drag to arrange. Shift-drag to stack. Arrow keys move the task.'}
+                      drag dragSnapToOrigin dragMomentum={false} dragElastic={0}
+                      onKeyDown={(event) => {
+                        instantMoveRef.current = true;
+                        if (focused) {
+                          if (event.key.startsWith('Arrow')) event.preventDefault();
+                          return;
+                        }
+                        const directions: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
+                        const delta = directions[event.key];
+                        if (!delta) return;
+                        event.preventDefault();
+                        const next = boardPosition(position.left + delta[0], position.top + delta[1] - boardContentTop, boardWidth, boardHeight - boardContentTop, height);
+                        const boardLayer = nextBoardLayer(artifactsRef.current);
+                        commitArtifacts((current) => current.map((member) => memberIds.includes(member.id) ? { ...member, boardPosition: next, boardLayer } : member));
+                      }}
+                      onDragStart={(event, info) => {
+                        movedCard.current = true;
+                        pickUpCard(preview, info, 'shiftKey' in event && event.shiftKey);
+                      }}
+                      onDrag={(_event, info) => updateDrag(info)} onDragEnd={(_event, info) => finishDrag(info)} />
+                  </motion.div>;
+                })}
+              </AnimatePresence>
+            </div>
+          </div>
+        )}
+        {!boardItems.length && !query && (
+          <div className="task-board-empty">
+            {showList ? <FileText size={28} strokeWidth={1.3} /> : (
+              <svg className="empty-notes" width="112" height="83" viewBox="0 0 112 83" fill="none" aria-hidden="true">
+                <g transform="rotate(-12 48 44)">
+                  <rect x="22" y="18" width="51" height="55" rx="4" fill="#132e24" opacity=".28"/>
+                  <rect x="21" y="15" width="51" height="55" rx="4" fill="#b0bda5"/>
+                </g>
+                <g transform="rotate(7 62 41)">
+                  <rect x="40" y="13" width="52" height="57" rx="4" fill="#172f24" opacity=".24"/>
+                  <rect x="39" y="10" width="52" height="57" rx="4" fill="#f6f1dd"/>
+                  <path d="M50 29h27m-27 7h19m-19 7h24" stroke="#a5ae96" strokeWidth="2.5" strokeLinecap="round"/>
+                  <path d="M66 55l4 3 9-10" stroke="#597559" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+                  <circle cx="64" cy="13" r="5" fill="#723e28"/><circle cx="64" cy="11" r="5" fill="#df895e"/><circle cx="62.5" cy="9" r="1.6" fill="#ffdda6"/>
+                </g>
+              </svg>
+            )}
+            <h2>{isReady ? 'Pin your first task' : 'Opening your tasks…'}</h2>
+            <p>{showList ? 'Add a thought or screenshot above.' : 'Type a note above or paste an image.'}</p>
+          </div>
+        )}
+        <footer className="task-board-footer">
+          <button ref={archiveRef} onClick={() => setDrawerView('archive')} className={`task-quiet-button ${dropTarget === 'archive' ? 'is-drop-target' : ''}`} aria-label="Open archived items">
+            <Archive size={15} />Archive<span className="task-count">{archivedArtifacts.length}</span>
+          </button>
+          <button ref={completeRef} onClick={() => setDrawerView('completed')} className={`task-quiet-button ${dropTarget === 'completed' ? 'is-drop-target' : ''}`} aria-label="Open completed items">
+            <CheckCircle2 size={16} />Completed<span className="task-count">{completedArtifacts.length}</span>
+          </button>
+          {showList && <button className="task-quiet-button" onClick={() => setDrawerView('trash')} aria-label="Open Trash"><Trash2 size={15} />Trash<span className="task-count">{trash.length}</span></button>}
+        </footer>
+        {!showList && (
+          <motion.button ref={basketRef} onClick={() => setDrawerView('trash')} initial={false}
+            data-expanded={basketActive || !!shred} className={`task-waste-bin ${basketActive ? 'is-active' : ''}`} title="Open Trash to restore deleted tasks"
+            aria-label="Open Trash"
+            animate={reducedMotion || !basketActive ? { y: 0, scale: 1 } : discardingId ? { y: 2, scale: 0.96 } : { y: -3, scale: 1.04 }}
+            transition={reducedMotion ? { duration: 0 } : CARD_SPRING}>
+            <Trash2 size={15} />Trash<span className="task-count">{trash.length}</span>
+            <div className="task-shredder" aria-hidden="true">
             <svg width="72" height="88" viewBox="0 0 72 88" fill="none" aria-hidden="true">
               <defs><pattern id="bin-mesh" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0H9V9" stroke="currentColor" strokeWidth="0.65" opacity="0.65" /></pattern></defs>
               <path d="M10 17L18 76Q36 86 54 76L62 17Z" fill="#20372e" fillOpacity="0.42" stroke="currentColor" strokeWidth="1.5" />
               <path d="M10 17L18 76Q36 86 54 76L62 17Z" fill="url(#bin-mesh)" />
-              <path d="M25 59L32 51L43 54L48 64L43 74L29 75L23 66Z" fill="#e9e8df" stroke="#b9bbae" />
-              <path d="M32 51L34 64L25 59M34 64L43 74M34 64L48 64" stroke="#b2b5a8" />
-              <motion.ellipse initial={false} animate={{ transform: !reducedMotion && dragAtBin ? 'translateY(-2px) scaleY(1.25)' : 'translateY(0px) scaleY(1)' }} style={{ transformOrigin: '36px 17px' }} transition={reducedMotion ? { duration: 0 } : CARD_SPRING} cx="36" cy="17" rx="26" ry="8" fill="#183c2e" stroke="currentColor" strokeWidth="2" />
+              <motion.g initial={false}
+                animate={basketActive && discardingId && !reducedMotion ? { y: [-40, 0], opacity: [0, 1] } : { y: 0, opacity: 1 }}
+                transition={basketActive && discardingId ? { delay: 0.19, duration: 0.13, ease: 'easeIn' } : { duration: 0 }}>
+                <path d="M25 59L32 51L43 54L48 64L43 74L29 75L23 66Z" fill="#e9e8df" stroke="#b9bbae" />
+                <path d="M32 51L34 64L25 59M34 64L43 74M34 64L48 64" stroke="#b2b5a8" />
+              </motion.g>
+              <motion.ellipse initial={false} animate={{ transform: !reducedMotion && basketActive ? 'translateY(-2px) scaleY(1.25)' : 'translateY(0px) scaleY(1)' }} style={{ transformOrigin: '36px 17px' }} transition={reducedMotion ? { duration: 0 } : CARD_SPRING} cx="36" cy="17" rx="26" ry="8" fill="#183c2e" stroke="currentColor" strokeWidth="2" />
               <path d="M18 76Q36 85 54 76" stroke="currentColor" strokeWidth="1.5" />
             </svg>
-            <span>{dragAtBin ? 'Release to discard' : 'Drop to discard'}</span>
-          </motion.div>
-      <footer className="task-board-footer">
-        <motion.button ref={archiveRef} initial={false} animate={{ transform: !reducedMotion && dragAtArchive ? 'translateY(-3px) scale(1.04)' : 'translateY(0px) scale(1)' }} transition={reducedMotion ? { duration: 0 } : CARD_SPRING} onClick={() => setDrawerView((view) => view === 'archive' ? null : 'archive')} className={`task-quiet-button ${dragAtArchive ? 'is-drop-target' : ''}`} aria-label="Open archived items"><Archive size={15} />Archive<span className="task-count">{archivedArtifacts.length}</span></motion.button>
-        <button onClick={() => setDrawerView((view) => view === 'completed' ? null : 'completed')} className="task-quiet-button" aria-label="Open completed items"><CheckCircle2 size={16} />Completed<span className="task-count">{completedArtifacts.length}</span></button>
-      </footer>
+            {shred > 0 && !reducedMotion && <div aria-hidden="true" key={shred} className="paper-strips">
+              {Array.from({ length: 11 }, (_, index) => <i key={index} style={{ animationDelay: `${210 + (index * 37) % 115}ms` }} />)}
+            </div>}
+            </div>
+          </motion.button>
+        )}
       </div>
+
+      {editing && <TaskEditor key={editing.id} task={editing} openTool={openTool} onDelete={() => deleteArtifacts([editing.id])} onSave={text => editArtifact(editing.id, text)} onClose={() => setEditingId(undefined)} />}
 
       {dragPreview && createPortal(<motion.div key={dragPreview.id}
         style={{ position: 'fixed', left: 0, top: 0, transform: previewTransform, zIndex: 1000, width: dragPreview.width, pointerEvents: 'none' }}>
         <motion.div className="task-drag-preview" initial={{ transform: `rotate(${dragPreview.angle}deg)` }}
-          animate={discardingId ? { transform: reducedMotion ? `rotate(${dragPreview.angle}deg)` : `scale(0.08) rotate(${dragAtArchive ? -6 : 16}deg)`, opacity: 0 } : { transform: `rotate(${dragPreview.angle}deg)`, opacity: 1 }}
+          animate={discardingId ? { transform: reducedMotion ? `rotate(${dragPreview.angle}deg)` : `scale(0.08) rotate(${dropTarget === 'archive' ? -6 : 16}deg)`, opacity: 0 } : { transform: `rotate(${dragPreview.angle}deg)`, opacity: 1 }}
           transition={reducedMotion ? { duration: 0.1 } : discardingId ? { duration: 0.32, ease: [0.77, 0, 0.175, 1], opacity: { duration: 0.12, delay: 0.2 } } : CARD_SPRING}>
           <motion.div className="task-drag-lift" style={{ transform: previewLiftTransform }}>
             <motion.span className="task-lift-shadow" style={{ opacity: previewShadow }} aria-hidden="true" />
             {dragPreview.memberIds.length > 1 && <div className="task-paper-stack" />}
             <StudioCard {...dragPreview} />
-            <span className="task-pushpin" aria-hidden="true" />
+            <span className="task-pushpin" data-priority={dragPreview.priority} aria-hidden="true" />
           </motion.div>
         </motion.div>
       </motion.div>, document.body)}
-
-      {isReady && createPortal(
-        <AnimatePresence>
-          {githubOpen && (
-            <>
-              <motion.button
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setGithubOpen(false)}
-                className="fixed inset-0 z-[66] bg-black/35"
-                aria-label="Close GitHub inbox"
-              />
-              <motion.section
-                initial={{ transform: reducedMotion ? 'none' : 'translateY(100%)', opacity: 0 }}
-                animate={{ transform: 'translateY(0%)', opacity: 1 }}
-                exit={{ transform: reducedMotion ? 'none' : 'translateY(100%)', opacity: 0 }}
-                transition={{ duration: reducedMotion ? 0.12 : 0.28, ease: [0.32, 0.72, 0, 1] }}
-                className="fixed inset-x-0 bottom-0 z-[70] max-h-[78dvh] overflow-hidden rounded-t-[12px] border border-b-0 border-border bg-card text-card-foreground task-sheet"
-                role="dialog"
-                aria-modal="true"
-                aria-label="GitHub inbox"
-              >
-                <div className="mx-auto mt-2 h-1 w-12 rounded-full bg-muted-foreground/35" />
-                <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4 sm:px-8">
-                  <div>
-                    <h2 className="flex items-center gap-2 text-[20px] font-bold tracking-tight"><GitPullRequest size={18} /> GitHub inbox</h2>
-                    <p className="mt-0.5 text-[12px] text-muted-foreground">Reviews and open work that need your attention.</p>
-                  </div>
-                  <button onClick={() => setGithubOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-[4px] border border-border hover:bg-secondary" aria-label="Close GitHub inbox"><X size={16} /></button>
-                </div>
-
-                {!githubConnectedUsername ? (
-                  <div className="px-5 py-5 sm:px-8">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="grid gap-1.5 font-mono text-[8px] uppercase tracking-[0.1em] text-muted-foreground">
-                        Username <span className="normal-case tracking-normal opacity-70">optional with token</span>
-                        <input
-                          value={githubUsername}
-                          onChange={(event) => setGithubUsername(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter' && !githubLoading) void connectGithub();
-                          }}
-                          placeholder="monil"
-                          className="h-10 min-w-0 rounded-[4px] border border-border bg-background px-3 font-mono text-[12px] normal-case tracking-normal text-foreground outline-none focus:border-primary"
-                        />
-                      </label>
-                      <label className="grid gap-1.5 font-mono text-[8px] uppercase tracking-[0.1em] text-muted-foreground">
-                        Private token <span className="normal-case tracking-normal opacity-70">optional</span>
-                        <input
-                          type="password"
-                          autoComplete="off"
-                          value={githubToken}
-                          onChange={(event) => setGithubToken(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter' && !githubLoading) void connectGithub();
-                          }}
-                          placeholder="github_pat_…"
-                          className="h-10 min-w-0 rounded-[4px] border border-border bg-background px-3 font-mono text-[12px] normal-case tracking-normal text-foreground outline-none focus:border-primary"
-                        />
-                      </label>
-                    </div>
-                    <div className="mt-4 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-                      <p className="max-w-xl text-[11px] leading-5 text-muted-foreground">The token stays in this browser session and is sent directly to api.github.com.</p>
-                      <button onClick={() => void connectGithub()} disabled={githubLoading || (!githubUsername.trim() && !githubToken.trim())} className="h-10 rounded-[4px] bg-primary px-5 font-mono text-[9px] uppercase tracking-[0.1em] text-primary-foreground disabled:opacity-35">
-                        {githubLoading ? 'Connecting…' : 'Connect GitHub'}
-                      </button>
-                    </div>
-                    {githubError && <p className="mt-3 whitespace-pre-line font-mono text-[10px] leading-5 text-destructive">{githubError}</p>}
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3 sm:px-8">
-                      <div className="flex items-center gap-2 font-mono text-[10px] text-muted-foreground"><span className="h-2 w-2 rounded-full bg-primary" /> @{githubConnectedUsername}</div>
-                      <div className="flex items-center gap-4">
-                        <button onClick={() => void connectGithub()} disabled={githubLoading} className="font-mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground hover:text-foreground disabled:opacity-35">{githubLoading ? 'Refreshing…' : 'Refresh'}</button>
-                        <button onClick={disconnectGithub} className="font-mono text-[9px] uppercase tracking-[0.08em] text-muted-foreground hover:text-foreground">Disconnect</button>
-                      </div>
-                    </div>
-                    {githubError && <p className="border-b border-border px-5 py-3 font-mono text-[10px] leading-5 text-destructive sm:px-8">{githubError}</p>}
-                    <div className="max-h-[56dvh] overflow-y-auto px-5 py-4 sm:px-8">
-                      {githubResults.length === 0 && !githubLoading ? (
-                        <p className="py-12 text-center text-[13px] text-muted-foreground">All caught up. No open GitHub items found.</p>
-                      ) : (
-                        <div className="space-y-6">
-                          {GITHUB_SECTIONS.map((section) => {
-                            const items = githubResults.filter((item) => item.section === section.id);
-                            return (
-                              <section key={section.id}>
-                                <div className="mb-2 flex items-center gap-2">
-                                  <h3 className="text-[13px] font-semibold">{section.label}</h3>
-                                  <span className="font-mono text-[9px] text-muted-foreground">{items.length}</span>
-                                </div>
-                                {items.length === 0 ? (
-                                  <p className="border-t border-border py-3 text-[11px] text-muted-foreground">Nothing here.</p>
-                                ) : (
-                                  <div className="grid gap-2 lg:grid-cols-2">
-                                    {items.map((item) => {
-                                      const repo = item.repository_url.split('/').slice(-2).join('/');
-                                      return (
-                                        <div key={`${section.id}-${item.id}`} className="flex items-center gap-3 rounded-[4px] border border-border bg-background/40 p-3">
-                                          <GitPullRequest size={13} className="shrink-0 text-muted-foreground" />
-                                          <div className="min-w-0 flex-1">
-                                            <p className="truncate text-[13px] font-medium">{item.title}</p>
-                                            <p className="mt-0.5 font-mono text-[9px] uppercase text-muted-foreground">{repo} #{item.number} · {item.pull_request ? 'PR' : 'issue'}</p>
-                                          </div>
-                                          <a href={item.html_url} target="_blank" rel="noreferrer" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-border text-muted-foreground hover:bg-secondary hover:text-foreground" title="Open on GitHub" aria-label={`Open ${item.title} on GitHub`}><ExternalLink size={12} /></a>
-                                          <button onClick={() => pinGithubItem(item)} className="h-8 shrink-0 rounded-[4px] border border-border px-3 font-mono text-[8px] uppercase hover:bg-secondary">Pin</button>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </section>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-              </motion.section>
-            </>
-          )}
-        </AnimatePresence>,
-        document.body
-      )}
 
       {isReady && createPortal(
         <>
@@ -999,7 +959,7 @@ export function HomeDashboard() {
                   animate={{ transform: 'translateY(0%)', opacity: 1 }}
                   exit={{ transform: reducedMotion ? 'none' : 'translateY(100%)', opacity: 0 }}
                   transition={{ duration: reducedMotion ? 0.12 : 0.28, ease: [0.32, 0.72, 0, 1] }}
-                  className="fixed inset-x-0 bottom-0 z-[60] max-h-[62dvh] overflow-hidden rounded-t-[12px] border border-b-0 border-border bg-card text-card-foreground task-sheet"
+                  className="fixed inset-x-0 bottom-0 z-[60] max-h-[62dvh] overflow-auto rounded-t-[12px] border border-b-0 border-border bg-card text-card-foreground task-sheet"
                   role="dialog"
                   aria-modal="true"
                   aria-label="Saved items"
@@ -1008,13 +968,14 @@ export function HomeDashboard() {
                   <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4 sm:px-8">
                     <div>
                       <h2 className="text-[20px] font-bold tracking-tight">Saved items</h2>
-                      <p className="mt-0.5 text-[12px] text-muted-foreground">Keep tasks for later, or restore completed work.</p>
+                      <p className="mt-0.5 text-[12px] text-muted-foreground">Restore a task to put it back on the board.</p>
                     </div>
                     <button onClick={() => setDrawerView(null)} className="flex h-9 w-9 items-center justify-center rounded-[4px] border border-border hover:bg-secondary" aria-label="Close saved items"><X size={16} /></button>
                   </div>
-                  <div className="flex border-b border-border px-5 sm:px-8">
+                  <div className="flex flex-wrap border-b border-border px-4 sm:px-8">
                     <button onClick={() => setDrawerView('archive')} className={`border-b-[3px] px-1 py-3 text-[13px] font-semibold ${drawerView === 'archive' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground'}`}>Archived <span className="ml-1 font-mono text-[11px]">{archivedArtifacts.length}</span></button>
-                    <button onClick={() => setDrawerView('completed')} className={`ml-7 border-b-[3px] px-1 py-3 text-[13px] font-semibold ${drawerView === 'completed' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground'}`}>Completed <span className="ml-1 font-mono text-[11px]">{completedArtifacts.length}</span></button>
+                    <button onClick={() => setDrawerView('completed')} className={`ml-4 border-b-[3px] px-1 py-3 text-[13px] font-semibold ${drawerView === 'completed' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground'}`}>Completed <span className="ml-1 font-mono text-[11px]">{completedArtifacts.length}</span></button>
+                    <button onClick={() => setDrawerView('trash')} className={`ml-4 border-b-[3px] px-1 py-3 text-[13px] font-semibold ${drawerView === 'trash' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground'}`}>Trash <span className="ml-1 font-mono text-[11px]">{trash.length}</span></button>
                   </div>
                   <div className="max-h-[42dvh] overflow-y-auto px-5 py-4 sm:px-8">
                     {drawerArtifacts.length === 0 ? (
@@ -1026,8 +987,9 @@ export function HomeDashboard() {
                             <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: PRIORITY_COLORS[artifact.priority ?? 'p2'] }} />
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-[13px] font-medium">{artifact.text}</p>
-                              <p className="mt-0.5 font-mono text-[9px] uppercase text-muted-foreground">{artifact.kind ?? 'note'} · {artifact.priority ?? 'p2'}</p>
+                              <p className="mt-0.5 font-mono text-[11px] uppercase text-muted-foreground">{artifact.kind ?? 'note'} · {artifact.priority ?? 'p2'}</p>
                             </div>
+                            {!artifact.deleted && <button aria-label={`Delete ${artifact.text}`} title="Move to Trash" onClick={() => deleteArtifacts([artifact.id])} className="p-2 text-muted-foreground hover:text-destructive"><Trash2 size={15} /></button>}
                             {artifact.sourceUrl && (
                               <a href={artifact.sourceUrl} target="_blank" rel="noreferrer" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-border text-muted-foreground hover:bg-secondary hover:text-foreground" title="Open on GitHub" aria-label={`Open ${artifact.text} on GitHub`}><ExternalLink size={12} /></a>
                             )}

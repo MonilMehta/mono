@@ -117,27 +117,10 @@ export function formatBytes(bytes: number): string {
 }
 
 export function parseJsonPath(path: string): (string | number)[] {
-  if (path === '$') return [];
-  const rest = path.startsWith('$.') ? path.slice(2) : path.startsWith('$') ? path.slice(1) : path;
-  const segments: (string | number)[] = [];
-
-  let remaining = rest;
-  while (remaining.length > 0) {
-    if (remaining.startsWith('.')) remaining = remaining.slice(1);
-    if (remaining.startsWith('[')) {
-      const match = remaining.match(/^\[(\d+)\]/);
-      if (!match) break;
-      segments.push(parseInt(match[1], 10));
-      remaining = remaining.slice(match[0].length);
-    } else {
-      const match = remaining.match(/^([^.\[]+)/);
-      if (!match) break;
-      segments.push(match[1]);
-      remaining = remaining.slice(match[0].length);
-    }
-  }
-
-  return segments;
+  return parseJsonPathQuery(path).map(segment => {
+    if (segment === WILDCARD) throw new Error('Use a specific path without wildcards.');
+    return segment;
+  });
 }
 
 export function deleteAtPath(data: unknown, path: string): unknown {
@@ -151,12 +134,8 @@ export function deleteAtPath(data: unknown, path: string): unknown {
 
   for (let i = 0; i < segments.length - 1; i++) {
     const seg = segments[i];
-    if (typeof seg === 'number') {
-      parent = (parent as unknown[])[seg];
-    } else {
-      parent = (parent as Record<string, unknown>)[seg];
-    }
-    if (parent === undefined) return data;
+    if (!parent || typeof parent !== 'object' || !Object.hasOwn(parent, seg)) return data;
+    parent = (parent as Record<string, unknown>)[seg];
   }
 
   const last = segments[segments.length - 1];
@@ -174,9 +153,10 @@ export interface JsonPathMatch {
   value: unknown;
 }
 
-type JsonPathSegment = string | number | '*';
+const WILDCARD = Symbol('wildcard');
+type JsonPathSegment = string | number | typeof WILDCARD;
 
-function formatJsonPathSegment(parent: string, segment: string | number): string {
+export function formatJsonPathSegment(parent: string, segment: string | number): string {
   if (typeof segment === 'number') return `${parent}[${segment}]`;
   return /^[A-Za-z_$][\w$]*$/.test(segment)
     ? `${parent}.${segment}`
@@ -194,7 +174,7 @@ function parseJsonPathQuery(query: string): JsonPathSegment[] {
     if (source[index] === '.') {
       index++;
       if (source[index] === '*') {
-        segments.push('*');
+        segments.push(WILDCARD);
         index++;
         continue;
       }
@@ -206,11 +186,12 @@ function parseJsonPathQuery(query: string): JsonPathSegment[] {
     }
 
     if (source[index] === '[') {
-      const end = source.indexOf(']', index + 1);
-      if (end === -1) throw new Error('Missing closing ]');
-      const content = source.slice(index + 1, end).trim();
+      // Quoted property names may themselves contain ] or an escaped quote.
+      const bracket = source.slice(index).match(/^\[\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\d+|\*)\s*\]/);
+      if (!bracket) throw new Error('Use an index, *, or a quoted property name inside [].');
+      const content = bracket[1];
       if (content === '*') {
-        segments.push('*');
+        segments.push(WILDCARD);
       } else if (/^\d+$/.test(content)) {
         segments.push(Number(content));
       } else if (content.startsWith('"') && content.endsWith('"')) {
@@ -219,12 +200,10 @@ function parseJsonPathQuery(query: string): JsonPathSegment[] {
         } catch {
           throw new Error('Invalid quoted property name');
         }
-      } else if (content.startsWith("'") && content.endsWith("'")) {
-        segments.push(content.slice(1, -1).replace(/\\'/g, "'"));
       } else {
-        throw new Error('Use an index, *, or a quoted property name inside []');
+        segments.push(content.slice(1, -1).replace(/\\(['\\])/g, '$1'));
       }
-      index = end + 1;
+      index += bracket[0].length;
       continue;
     }
 
@@ -236,44 +215,33 @@ function parseJsonPathQuery(query: string): JsonPathSegment[] {
 
 export function queryJsonPath(data: unknown, query: string, maxMatches = 100): JsonPathMatch[] {
   const segments = parseJsonPathQuery(query);
-  let matches: JsonPathMatch[] = [{ path: '$', value: data }];
+  const matches: JsonPathMatch[] = [];
 
-  for (const segment of segments) {
-    const next: JsonPathMatch[] = [];
-    for (const match of matches) {
-      if (next.length >= maxMatches) break;
-      if (segment === '*') {
-        if (Array.isArray(match.value)) {
-          for (let index = 0; index < match.value.length && next.length < maxMatches; index++) {
-            next.push({ path: formatJsonPathSegment(match.path, index), value: match.value[index] });
-          }
-        } else if (match.value !== null && typeof match.value === 'object') {
-          for (const key in match.value) {
-            if (!Object.hasOwn(match.value, key)) continue;
-            next.push({
-              path: formatJsonPathSegment(match.path, key),
-              value: (match.value as Record<string, unknown>)[key],
-            });
-            if (next.length >= maxMatches) break;
-          }
-        }
-        continue;
-      }
-
-      if (typeof segment === 'number') {
-        if (Array.isArray(match.value) && segment < match.value.length) {
-          next.push({ path: formatJsonPathSegment(match.path, segment), value: match.value[segment] });
-        }
-      } else if (match.value !== null && typeof match.value === 'object' && Object.hasOwn(match.value, segment)) {
-        next.push({
-          path: formatJsonPathSegment(match.path, segment),
-          value: (match.value as Record<string, unknown>)[segment],
-        });
-      }
+  // Limit completed matches only. A nested field may first occur after the
+  // hundredth array entry, even when the query returns a single value.
+  function visit(value: unknown, path: string, depth: number) {
+    if (matches.length >= maxMatches) return;
+    if (depth === segments.length) {
+      matches.push({ path, value });
+      return;
     }
-    matches = next;
+    if (value === null || typeof value !== 'object') return;
+    const segment = segments[depth];
+    const child = (key: number | string) => {
+      visit((value as Record<string, unknown>)[key], formatJsonPathSegment(path, key), depth + 1);
+    };
+    if (segment === WILDCARD) {
+      for (const key in value) {
+        if (!Object.hasOwn(value, key)) continue;
+        child(Array.isArray(value) ? Number(key) : key);
+        if (matches.length >= maxMatches) break;
+      }
+    } else if (Array.isArray(value) === (typeof segment === 'number') && Object.hasOwn(value, segment)) {
+      child(segment);
+    }
   }
 
+  visit(data, '$', 0);
   return matches;
 }
 
@@ -467,7 +435,7 @@ function removeTrailingCommas(source: string): string {
     if (character === ',') {
       let cursor = index + 1;
       while (/\s/.test(source[cursor] ?? '')) cursor++;
-      if (source[cursor] === '}' || source[cursor] === ']') continue;
+      if (cursor === source.length || source[cursor] === '}' || source[cursor] === ']') continue;
     }
     output += character;
   }
@@ -494,6 +462,7 @@ function wrapRootObjects(source: string): string {
 
 function restoreMissingRootBrace(source: string): string {
   const content = source.trim();
+  if (!content) return source;
   for (const candidate of [`{${content}`, `${content}}`, `{${content}}`]) {
     try {
       JSON.parse(candidate);
@@ -505,18 +474,36 @@ function restoreMissingRootBrace(source: string): string {
   return source;
 }
 
-export function repairJson(source: string): JsonRepairResult {
+const JSON_TOKENS = /"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+/g;
+
+// Complete a clipped response only after a whole value. Never guess a missing
+// string, number or property value. The result must still pass JSON.parse.
+function closeContainers(source: string): string {
+  if (!/^\s*[\[{]/.test(source) || /[{:,\[]\s*$/.test(source)) return source;
+  const expected: string[] = [];
+  for (const [token] of source.matchAll(JSON_TOKENS)) {
+    if (token === '{') expected.push('}');
+    if (token === '[') expected.push(']');
+    if ((token === '}' || token === ']') && expected.pop() !== token) return source;
+  }
+  return source + expected.reverse().join('');
+}
+
+const unwrapMarkdownLinks = (value: string) => value.replace(/\[(https?:\/\/[^\]\r\n]+)\]\((https?:\/\/[^)\r\n]+)\)/g, '$2');
+
+export function repairJson(source: string, structuralOnly = false): JsonRepairResult {
   const stages: { label: string; apply: (value: string) => string }[] = [
     { label: 'removed a byte-order mark', apply: (value) => value.replace(/^\uFEFF/, '') },
     { label: 'removed Markdown code fences', apply: (value) => value.replace(/^\s*```(?:json)?\s*$/gim, '') },
     { label: 'decoded HTML entities', apply: decodeHtmlEntities },
     { label: 'normalized invalid escapes', apply: normalizeInvalidEscapes },
-    { label: 'unwrapped Markdown links', apply: (value) => value.replace(/\[(https?:\/\/[^\]\r\n]+)\]\((https?:\/\/[^)\r\n]+)\)/g, '$2') },
+    { label: 'unwrapped Markdown links', apply: unwrapMarkdownLinks },
     { label: 'removed comments', apply: stripJsonComments },
     { label: 'converted single-quoted strings', apply: replaceSingleQuotedStrings },
     { label: 'quoted bare property names', apply: quoteBareKeys },
     { label: 'normalized Python literals', apply: normalizePythonLiterals },
     { label: 'removed trailing commas', apply: removeTrailingCommas },
+    { label: 'closed open arrays and objects', apply: closeContainers },
     { label: 'restored a missing root brace', apply: restoreMissingRootBrace },
     { label: 'wrapped root objects in an array', apply: wrapRootObjects },
   ];
@@ -524,6 +511,7 @@ export function repairJson(source: string): JsonRepairResult {
   const changes: string[] = [];
   let text = source;
   for (const stage of stages) {
+    if (structuralOnly && [decodeHtmlEntities, normalizeInvalidEscapes, unwrapMarkdownLinks].includes(stage.apply)) continue;
     const next = stage.apply(text);
     if (next !== text) changes.push(stage.label);
     text = next;
@@ -533,23 +521,32 @@ export function repairJson(source: string): JsonRepairResult {
 
 export function parseJsonWithRepair(json: string) {
   const parsed = parseJson(json);
-  if (parsed.ok) return { ...parsed, text: json };
+  if (parsed.ok) return { ...parsed, text: json, changes: [] as string[] };
 
-  const repair = repairJson(json);
-  if (repair.changes.length === 0) return parsed;
-
-  const repaired = parseJson(repair.text);
-  return repaired.ok ? { ...repaired, text: repair.text } : parsed;
+  // Try structural edits first. A trailing comma should never change HTML
+  // entities or Markdown links inside otherwise valid strings.
+  for (const structuralOnly of [true, false]) {
+    const repair = repairJson(json, structuralOnly);
+    if (!repair.changes.length) continue;
+    const repaired = parseJson(repair.text);
+    if (repaired.ok) return { ...repaired, ...repair };
+  }
+  return parsed;
 }
 
 function mapJson(value: unknown, mapper: (key: string, value: unknown) => [string, unknown] | null): unknown {
   if (Array.isArray(value)) return value.map((item) => mapJson(item, mapper));
   if (value !== null && typeof value === 'object') {
-    return Object.entries(value).reduce<Record<string, unknown>>((result, [key, child]) => {
+    const entries: [string, unknown][] = [];
+    for (const [key, child] of Object.entries(value)) {
       const mapped = mapper(key, child);
-      if (mapped) result[mapped[0]] = mapJson(mapped[1], mapper);
-      return result;
-    }, {});
+      if (!mapped) continue;
+      if (mapped[0] !== key && Object.hasOwn(value, mapped[0])) {
+        throw new Error(`Cannot rename “${key}”. “${mapped[0]}” already exists.`);
+      }
+      entries.push([mapped[0], mapJson(mapped[1], mapper)]);
+    }
+    return Object.fromEntries(entries);
   }
   return value;
 }
@@ -557,12 +554,9 @@ function mapJson(value: unknown, mapper: (key: string, value: unknown) => [strin
 export function sortJsonKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortJsonKeys);
   if (value !== null && typeof value === 'object') {
-    return Object.keys(value)
-      .sort((a, b) => a.localeCompare(b))
-      .reduce<Record<string, unknown>>((result, key) => {
-        result[key] = sortJsonKeys((value as Record<string, unknown>)[key]);
-        return result;
-      }, {});
+    return Object.fromEntries(Object.entries(value)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, child]) => [key, sortJsonKeys(child)]));
   }
   return value;
 }
@@ -590,30 +584,34 @@ export function unflattenJson(value: unknown): unknown {
     throw new Error('Unflatten expects an object whose keys are JSONPath values');
   }
 
-  let root: unknown = {};
-  for (const [path, item] of Object.entries(value)) {
-    const segments = parseJsonPathQuery(path);
-    if (segments.includes('*')) throw new Error('Unflatten does not support wildcard paths');
-    if (segments.length === 0) {
-      root = item;
-      continue;
-    }
+  const entries = Object.entries(value);
+  if (!entries.length) return {};
+  if (Object.hasOwn(value, '$')) {
+    if (entries.length > 1) throw new Error('A root value cannot be combined with other paths.');
+    return entries[0][1];
+  }
 
-    if (typeof root !== 'object' || root === null) root = typeof segments[0] === 'number' ? [] : {};
-    let current = root as Record<string, unknown> | unknown[];
-    segments.forEach((segment, index) => {
-      const isLast = index === segments.length - 1;
-      if (isLast) {
-        (current as Record<string | number, unknown>)[segment] = item;
-        return;
+  const container = (key: string | number) => typeof key === 'number' ? [] : {};
+  const root = container(parseJsonPath(entries[0][0])[0]);
+  // Only descend into containers created here, never into an input value.
+  const branches = new Set<unknown>([root]);
+  for (const [path, item] of entries) {
+    const segments = parseJsonPath(path);
+    let current = root as Record<string, unknown>;
+    for (const [index, key] of segments.entries()) {
+      const last = index === segments.length - 1;
+      if (Array.isArray(current) !== (typeof key === 'number') || (typeof key === 'number' && key >= entries.length)) {
+        throw new Error(`Inconsistent object or array index at ${path}`);
       }
-      const nextSegment = segments[index + 1];
-      const existing = (current as Record<string | number, unknown>)[segment];
-      if (existing === null || typeof existing !== 'object') {
-        (current as Record<string | number, unknown>)[segment] = typeof nextSegment === 'number' ? [] : {};
+      if (Object.hasOwn(current, key)) {
+        if (last || !branches.has(current[key])) throw new Error(`Overlapping paths at ${path}`);
+      } else {
+        const next = last ? item : container(segments[index + 1]);
+        Object.defineProperty(current, key, { value: next, enumerable: true, writable: true, configurable: true });
+        if (!last) branches.add(next);
       }
-      current = (current as Record<string | number, unknown>)[segment] as Record<string, unknown> | unknown[];
-    });
+      current = current[key] as Record<string, unknown>;
+    }
   }
   return root;
 }
@@ -624,10 +622,9 @@ export function extractRootArrayFields(value: unknown, fields: string[]): unknow
   if (selected.length === 0) throw new Error('Enter at least one field name');
   return value.map((item) => {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
-    return selected.reduce<Record<string, unknown>>((result, field) => {
-      if (Object.hasOwn(item, field)) result[field] = (item as Record<string, unknown>)[field];
-      return result;
-    }, {});
+    return Object.fromEntries(selected
+      .filter(field => Object.hasOwn(item, field))
+      .map(field => [field, (item as Record<string, unknown>)[field]]));
   });
 }
 
@@ -639,4 +636,75 @@ export function renameJsonKey(value: unknown, from: string, to: string): unknown
 export function removeJsonKey(value: unknown, keyToRemove: string): unknown {
   if (!keyToRemove.trim()) throw new Error('Enter a key name to remove');
   return mapJson(value, (key, child) => (key === keyToRemove.trim() ? null : [key, child]));
+}
+
+// Compare the decimal digits so 1.00 and 1e0 can still use the object views,
+// while an ID that JavaScript would round is kept in source view.
+function decimalParts(token: string) {
+  const [mantissa, exponent] = token.split(/[eE]/);
+  const [integer, fraction = ''] = mantissa.split('.');
+  const digits = (integer + fraction).replace(/^-?0*/, '');
+  if (!digits) return '0';
+  const scale = Number(exponent ?? 0) + digits.length - fraction.length;
+  let end = digits.length;
+  while (digits[end - 1] === '0') end--;
+  return digits.slice(0, end) + 'e' + scale;
+}
+
+function losesPrecision(token: string) {
+  const value = Number(token);
+  if (!Number.isFinite(value) || Object.is(value, -0)) return true;
+  const canonical = String(value);
+  return token !== canonical && decimalParts(token) !== decimalParts(canonical);
+}
+
+// Change only whitespace between tokens. A round trip through JSON.stringify
+// drops duplicate keys, reorders integer keys and can round long IDs.
+export function formatJsonSource(source: string, indent: number, repair = false) {
+  const result = repair ? parseJsonWithRepair(source) : { ...parseJson(source), text: source, changes: [] };
+  if (!result.ok) return result;
+  const input = result.text;
+  let text = '';
+  let last = '';
+  let depth = 0;
+  let maxDepth = 0;
+  let keys = 0;
+  let arrays = 0;
+  let warning = '';
+  let compactLength = 0;
+  const keySets: Set<string>[] = [];
+  const line = () => indent ? '\n' + ' '.repeat(depth * indent) : '';
+  for (const match of input.matchAll(JSON_TOKENS)) {
+    const word = match[0];
+    compactLength += word.length;
+    if (word === ']' || word === '}') {
+      if (word === '}') keySets.pop();
+      depth--;
+      if (last !== '[' && last !== '{') text += line();
+    } else if (last === '[' || last === '{' || last === ',') {
+      text += line();
+    }
+    if (word === '{' || word === '[') {
+      if (word === '{') keySets.push(new Set());
+      else arrays++;
+      maxDepth = Math.max(maxDepth, ++depth);
+    } else if (word === ':') {
+      keys++;
+      const key = JSON.parse(last) as string;
+      const seen = keySets[keySets.length - 1];
+      if (seen.has(key)) warning = 'Duplicate keys preserved';
+      seen.add(key);
+    } else if (!warning && /^[-\d]/.test(word) && losesPrecision(word)) {
+      warning = 'Original number precision preserved';
+    }
+    text += word === ':' && indent ? ': ' : word;
+    last = word;
+    if (text.length > 8_000_000 || (indent && depth > 500)) {
+      return { ok: false as const, error: { message: 'Formatted output would be too large. Source kept.' } as ParseError };
+    }
+  }
+  return {
+    ok: true as const, text, data: result.data, warning, depth: maxDepth, keys, arrays,
+    compactLength, changes: result.changes,
+  };
 }

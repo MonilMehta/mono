@@ -6,12 +6,13 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 8;
 
 export function normalizeTransferCode(value: string): string {
-  return value.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, CODE_LENGTH);
+  return value.toUpperCase().replace(new RegExp(`[^${CODE_ALPHABET}]`, 'g'), '').slice(0, CODE_LENGTH);
 }
 
 export function sanitizeFilename(value: string): string {
   const filename = value.split(/[\\/]/).pop()?.replace(/[\r\n]/g, '').trim() || 'file';
-  return filename.slice(0, 120);
+  // Avoid splitting a Unicode pair at the limit when encoding the download header.
+  return Array.from(filename).slice(0, 120).join('');
 }
 
 export function isValidTransferCode(value: string): boolean {
