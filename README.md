@@ -40,7 +40,11 @@ yarn test     # unit tests
 
 Paste text or an image into the empty Toolbox input to open the matching tool. You can also drop a file, choose a destination for text, or type and press Enter. Pin a tool in Toolbox, its sidebar category or its toolbar. Pinned tools get shortcuts in the sidebar and command palette and remain in their categories. Mono follows your system theme until you click the sun or moon in the sidebar.
 
-In My tasks, type a note or paste, drop or attach an image. Press Enter to pin a task or Shift + Enter for a new line. Click a card to edit it or send a copy to a matching tool. Drag cards to arrange them, Shift-drag to stack, or drop them on Archive or Completed. Drag a card to Trash to shred it. Click Trash to restore it. P0 keeps up to three stacks in Today. The list shows individual tasks, including stack members. Search opens that list temporarily. On phones, the list is the default until you select a view.
+Mono opens on your Desk, a cutting mat that holds your tasks and recent work. Its squares show the time, spell what you paste and fill in for each day you add, finish or open something.
+
+Paste text or drop a file on the mat and it lands under your pointer as a loose scrap. Press Enter or click to open it in the matching tool. JSON you open or edit, comparisons and anything you send from the Toolbox are left there too. Loose scraps clear after a week. Pin one to keep it, or use **Clear loose**. Scraps stay in your browser. Text that looks like it holds a password or token is never written to storage and disappears on reload.
+
+Use **New task** to type a note, or paste an image to attach it. Press Enter to pin a task or Shift + Enter for a new line. Click a card to edit it or send a copy to a matching tool. Drag cards to arrange them, Shift-drag to stack, or drop them on Archive, Completed or Trash. Click Trash to restore a task. P0 keeps up to three stacks in Today. The list shows individual tasks, including stack members, then recent work. Search opens that list temporarily. On phones, the list is the default until you select a view. The glow button changes how the squares follow your pointer: Color, Soft or Off.
 
 Open [GitHub inbox](http://localhost:3000/?tool=github) from the sidebar to pin your own open pull requests, review requests, assignments and issues. Choose a source, repository and priority, then pin one or several results. Mono keeps the optional personal access token in memory until you disconnect or reload. Pinning creates a local task with a link back to GitHub.
 

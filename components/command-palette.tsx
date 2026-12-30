@@ -9,8 +9,8 @@ import { HighlightedText } from '@/components/highlighted-text';
 
 type Destination = Omit<ToolDef, 'id'> & { id: ToolId | 'tasks' | 'github' };
 const destinations: Destination[] = [
-  { id: 'tasks', label: 'My tasks', description: 'Open your task board', category: 'data', icon: ListChecks, keywords: ['todo', 'notes', 'board'] },
-  { id: 'github', label: 'GitHub inbox', description: 'Pin pull requests and issues to My tasks', category: 'data', icon: GitPullRequest, keywords: ['reviews', 'pr', 'pull request', 'git', 'inbox'] },
+  { id: 'tasks', label: 'Desk', description: 'Open your tasks and recent work', category: 'data', icon: ListChecks, keywords: ['todo', 'notes', 'board'] },
+  { id: 'github', label: 'GitHub inbox', description: 'Pin pull requests and issues to your desk', category: 'data', icon: GitPullRequest, keywords: ['reviews', 'pr', 'pull request', 'git', 'inbox'] },
   ...TOOLS,
 ];
 

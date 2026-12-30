@@ -14,6 +14,8 @@ import { CopyButton } from '@/components/copy-button';
 import type { ToolProps } from '@/lib/paste-routing';
 import { formatJsonPathSegment, formatJsonSource, parseJson } from '@/lib/json-utils';
 import { useSearchParams } from 'next/navigation';
+import { SCRAP_MAX_CHARS } from '@/lib/desk';
+import { useKeepWork } from '@/lib/desk-store';
 import { useFormatter } from './json-tool';
 import { useJsonDiff } from './json-diff';
 import { useBubble } from '../bubble';
@@ -77,7 +79,7 @@ export default function JsonEditorTool({ initial }: ToolProps) {
   useEffect(() => {
     if (route === 'json-editor') setMode('Editor');
     // Text sent from another tool opens formatted. Otherwise keep the mode you left.
-    else if (initial) setMode('Format');
+    else if (initial) setMode(initial.compare === undefined ? 'Format' : 'Diff');
   }, [route, initial]);
   const [docs, setDocs] = useState(() => [draft(1, initial?.text, initial?.name)]);
   const [active, setActive] = useState(1);
@@ -100,7 +102,16 @@ export default function JsonEditorTool({ initial }: ToolProps) {
   }, [active]);
   const incoming = useRef(initial ? 1 : 0);
   const formatter = useFormatter(text, update, activeView, formatting && (route === 'json' || route === 'json-editor'), active, incoming.current === active);
-  const diff = useJsonDiff(comparing, text, update, activeView, isDark);
+  const diff = useJsonDiff(comparing, text, update, activeView, isDark, initial?.compare);
+  // The last valid document stays on the desk.
+  const session = useRef('');
+  const kept = useMemo(() => {
+    const compare = comparing && diff.right.trim() ? diff.right : undefined;
+    if (!text.trim() || text.length + (compare?.length ?? 0) > SCRAP_MAX_CHARS || !parseJson(text).ok || (compare && !parseJson(compare).ok)) return null;
+    session.current ||= crypto.randomUUID();
+    return { id: `${session.current}-${active}${compare ? '-diff' : ''}`, tool: 'json' as const, text, name, compare };
+  }, [text, name, active, comparing, diff.right]);
+  useKeepWork(kept);
   useEffect(() => { if (incoming.current === active) incoming.current = 0; }, [active]);
 
   function add(value = '', filename?: string) {

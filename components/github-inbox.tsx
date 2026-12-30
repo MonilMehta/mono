@@ -74,7 +74,7 @@ export function GitHubPage({ count, onTasks, children }: { count: number; onTask
     <div className={styles.content}>
       <header>
         <h1>GitHub inbox</h1>
-        <button type="button" onClick={onTasks}><LayoutGrid size={15}/>My tasks <span>{count}</span></button>
+        <button type="button" onClick={onTasks}><LayoutGrid size={15}/>Desk <span>{count}</span></button>
       </header>
       {children}
     </div>
@@ -139,7 +139,7 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
     }
     pin(rows, priority);
     select([]);
-    setNotice(rows.length === 1 ? `Pinned ${rows[0].repo} #${rows[0].number} to My tasks.` : `Pinned ${rows.length} tasks.`);
+    setNotice(rows.length === 1 ? `Pinned ${rows[0].repo} #${rows[0].number} to your desk.` : `Pinned ${rows.length} tasks.`);
   }
 
   const settings = options && <section className={styles.sources}>

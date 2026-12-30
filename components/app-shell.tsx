@@ -1,5 +1,6 @@
 'use client';
 
+import { keepWork } from '@/lib/desk-store';
 import { PaneTransitions } from './bubble';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, type ComponentType } from 'react';
 import dynamic from 'next/dynamic';
@@ -159,6 +160,8 @@ function AppShellInner() {
   const [handoff, setHandoff] = useState<{ tool: ToolId; input: ToolInput }>();
   const openWithInput = useCallback((tool: ToolId, input: ToolInput) => {
     setHandoff({ tool, input });
+    // Work sent to a tool stays on the desk. Credentials are kept in memory only.
+    if (input.text && tool !== 'qr') void keepWork({ tool, text: input.text, name: input.name, compare: input.compare });
     setTool(tool);
   }, [setTool]);
   useEffect(() => {
@@ -170,7 +173,7 @@ function AppShellInner() {
   useEffect(() => { if (editingJson) setEditorVisited(true); }, [editingJson]);
 
   useEffect(() => {
-    document.title = `${isInbox ? 'GitHub inbox' : isHome ? 'My tasks' : current.label} · Mono`;
+    document.title = `${isInbox ? 'GitHub inbox' : isHome ? 'Desk' : current.label} · Mono`;
     activeToolRef.current = isHome ? null : current.id;
   }, [current.id, current.label, isHome, isInbox]);
 
@@ -231,7 +234,7 @@ function AppShellInner() {
             <Search size={16} /><span>Find a tool</span><kbd>⌘ K</kbd>
           </button>
           {([
-            ['tasks', 'My tasks', isHome && !isInbox],
+            ['tasks', 'Desk', isHome && !isInbox],
             ['github', 'GitHub inbox', isInbox],
             ['library', 'Toolbox', !isHome && current.id === 'library'],
           ] as const).map(([id, label, active]) => (

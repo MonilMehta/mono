@@ -8,10 +8,11 @@ import JsonCodeEditor from './json-code-editor';
 import styles from './json-workspace.module.css';
 
 export function useJsonDiff(enabled: boolean, left: string, write: (text: string) => void,
-  editor: { current: EditorView | null }, isDark: boolean) {
+  editor: { current: EditorView | null }, isDark: boolean, incoming?: string) {
   const other = useRef<EditorView>(null);
   const file = useRef<HTMLInputElement>(null);
-  const [right, setRight] = useState('');
+  const [right, setRight] = useState(incoming ?? '');
+  useEffect(() => { if (incoming !== undefined) setRight(incoming); }, [incoming]);
   const [ignore, setIgnore] = useState(false);
   const [error, setError] = useState('');
   const [index, setIndex] = useState(-1);
@@ -57,6 +58,7 @@ export function useJsonDiff(enabled: boolean, left: string, write: (text: string
 
   const count = result?.changed;
   return {
+    right,
     lines: result?.removed,
     toolbar: <div className={styles.toolbar}>
       <button aria-label="Previous change" title="Previous change" disabled={!count} onClick={() => move(-1)}><ChevronUp size={15}/></button>
