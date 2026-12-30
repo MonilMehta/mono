@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useSyncExternalStore } from 'react';
-import { CLOCK_ID, dayKey, keepScrap, looksSecret, SCRAP_MAX_CHARS, tidyScraps, type Scrap } from './desk';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { CLOCK_ID, dayKey, keepScrap, looksSecret, PULLS_ID, replaced, SCRAP_MAX_CHARS, tidyScraps, type Scrap } from './desk';
+import type { ToolInput } from './paste-routing';
 import type { ToolId } from './tools-registry';
 
 // Kept apart from the task database, so tasks never depend on it.
@@ -125,6 +126,13 @@ export function removeScraps(ids: readonly string[]) {
   commit(current => current.filter(item => item.id === CLOCK_ID || !ids.includes(item.id)));
 }
 
+/** Connecting GitHub leaves a card on the mat. After a reload it is the way back in. */
+export async function showPulls() {
+  await load();
+  commit(current => current.some(item => item.id === PULLS_ID) ? current
+    : [...current, { id: PULLS_ID, tool: 'github', text: '', createdAt: Date.now(), usedAt: Date.now() }]);
+}
+
 export function restoreScraps(scraps: readonly Scrap[]) {
   commit(current => [...current, ...scraps.filter(item => !current.some(other => other.id === item.id))]);
 }
@@ -137,12 +145,62 @@ function subscribe(listener: () => void) {
 
 export const useDesk = () => useSyncExternalStore(subscribe, () => state, () => EMPTY);
 
-/** Remembers a tool's current document once it settles. */
-export function useKeepWork(work: Work | null) {
+const SETTLE = 1200;
+
+/** Remembers a tool's current document once it settles. `left` notes what this tab last put on each card. */
+export function useKeepWork(work: Work | null, left?: RefObject<Map<string, string>>) {
   const { id, tool, text, name, compare } = work ?? {};
   useEffect(() => {
     if (!tool || !text) return;
-    const timer = setTimeout(() => void keepWork({ id, tool, text, name, compare }), 1200);
-    return () => clearTimeout(timer);
-  }, [id, tool, text, name, compare]);
+    const keep = () => {
+      if (id) left?.current.set(id, text);
+      void keepWork({ id, tool, text, name, compare });
+    };
+    const timer = setTimeout(keep, SETTLE);
+    window.addEventListener('pagehide', keep);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', keep);
+    };
+  }, [id, tool, text, name, compare, left]);
+}
+
+/**
+ * Edits go back to the card the text came from. Text typed straight into a tool is not remembered,
+ * and neither is something new pasted over the old text: that card stays as it was.
+ */
+export function useKeepEdits(initial: ToolInput | undefined, tool: ToolId, text: string, { name = initial?.name, single = false }: { name?: string; single?: boolean } = {}) {
+  const [id] = useState(initial?.work);
+  const card = useRef({ text, name });
+  const seen = useRef(text);
+  const follows = useRef(true);
+  const pending = useRef<Work>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const flush = useRef(() => {
+    clearTimeout(timer.current);
+    const work = pending.current;
+    pending.current = undefined;
+    if (work) void keepWork(work);
+  });
+
+  useEffect(() => {
+    // Undoing the replacement picks the card up again.
+    follows.current = follows.current ? single || !replaced(seen.current, text) : text === card.current.text;
+    seen.current = text;
+    if (!id || !follows.current || !text.trim() || (text === card.current.text && name === card.current.name)) return;
+    card.current = { text, name };
+    pending.current = { id, tool, text, name };
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush.current, SETTLE);
+  }, [id, tool, text, name, single]);
+
+  // Leaving the tool keeps the last edit too.
+  useEffect(() => {
+    const keep = flush.current;
+    window.addEventListener('pagehide', keep);
+    return () => {
+      window.removeEventListener('pagehide', keep);
+      keep();
+    };
+  }, []);
 }

@@ -2,6 +2,7 @@
 import { RollingDigits } from './rolling-digits';
 
 import { SplitPanes } from '@/components/bubble';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useEffect, useState } from 'react';
@@ -30,6 +31,8 @@ export default function TimestampTool({ initial }: ToolProps) {
   const numeric = /^-?\d+(?:\.\d+)?$/.test(seed);
   const [unixInput, setUnixInput] = useState(numeric ? seed : '');
   const [isoInput, setIsoInput] = useState(numeric ? '' : seed);
+  const [edited, setEdited] = useState(seed);
+  useKeepEdits(initial, 'timestamp', edited);
   const [unit, setUnit] = useState<UnixUnit>('auto');
   const [now, setNow] = useState<Date>();
 
@@ -80,7 +83,7 @@ export default function TimestampTool({ initial }: ToolProps) {
           <input
             aria-label="Unix timestamp"
             value={unixInput}
-            onChange={(e) => setUnixInput(e.target.value)}
+            onChange={(e) => { setUnixInput(e.target.value); setEdited(e.target.value); }}
             placeholder="1704067200 or 1704067200000"
             className="w-full px-6 py-4 bg-transparent font-mono text-sm focus:outline-none"
           />
@@ -106,7 +109,7 @@ export default function TimestampTool({ initial }: ToolProps) {
           <input
             aria-label="ISO date"
             value={isoInput}
-            onChange={(e) => setIsoInput(e.target.value)}
+            onChange={(e) => { setIsoInput(e.target.value); setEdited(e.target.value); }}
             placeholder="2024-01-01T00:00:00.000Z"
             className="w-full px-6 py-4 bg-transparent font-mono text-sm focus:outline-none"
           />

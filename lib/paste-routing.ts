@@ -1,6 +1,10 @@
 import type { ToolId } from './tools-registry';
 
-export type ToolInput = { text?: string; file?: File; name?: string; compare?: string };
+export type ToolInput = {
+  text?: string; file?: File; name?: string; compare?: string;
+  /** The Desk card this came from. Edits go back to it. */
+  work?: string;
+};
 export type ToolProps = { initial?: ToolInput; openTool?: (tool: ToolId, input: ToolInput) => void };
 
 export function isJwtText(text: string) {

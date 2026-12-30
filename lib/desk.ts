@@ -4,7 +4,7 @@ import type { BoardPosition } from './task-board';
 /** Recent work left loose on the mat. Pinning one turns it into a task. */
 export type Scrap = {
   id: string;
-  tool: ToolId;
+  tool: ToolId | 'github';
   text: string;
   name?: string;
   /** The other side, when the work was a comparison. */
@@ -23,13 +23,16 @@ export type Scrap = {
 export type Rect = { left: number; top: number; width: number; height: number };
 
 export const CLOCK_ID = 'clock';
+/** Pull requests from the connected account. The card holds no GitHub data, only its place on the mat. */
+export const PULLS_ID = 'pulls';
+export const isFixture = ({ id }: Pick<Scrap, 'id'>) => id === CLOCK_ID || id === PULLS_ID;
 export const SCRAP_WIDTH = 242;
 export const SCRAP_LIMIT = 12;
 export const SCRAP_MAX_CHARS = 256 * 1024;
 export const SCRAP_LIFETIME = 7 * 864e5;
 export const SQUARE = 22;
 
-const HEIGHTS: Partial<Record<ToolId, number>> = { json: 198, base64: 132, svg: 198, timestamp: 110, url: 110, color: 132, markdown: 154, log: 154 };
+const HEIGHTS: Partial<Record<Scrap['tool'], number>> = { github: 198, json: 198, base64: 132, svg: 198, timestamp: 110, url: 110, color: 132, markdown: 154, log: 154 };
 export const scrapHeight = ({ tool, compare }: Pick<Scrap, 'tool' | 'compare'>) => compare !== undefined ? 154 : HEIGHTS[tool] ?? 132;
 
 /** Tokens, keys and auth headers stay in memory and disappear on reload. */
@@ -45,13 +48,30 @@ export function looksSecret(text: string) {
 function essence(text = '') {
   return /^\s*[[{]/.test(text) ? text.replace(/("(?:\\.|[^"\\])*")|\s+/g, '$1') : text.trim();
 }
+
+/** How much of the earlier text is still there, counted from both ends. */
+function shared(before: string, after: string) {
+  const most = Math.min(before.length, after.length);
+  let start = 0, end = 0;
+  while (start < most && before[start] === after[start]) start++;
+  while (end < most - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  return start + end;
+}
+
+/** One change that takes away most of the text starts different work, unless it only moved spaces around. */
+export function replaced(before: string, after: string) {
+  if (shared(before, after) * 2 >= before.length) return false;
+  const old = essence(before);
+  return shared(old, essence(after)) * 2 < old.length;
+}
+
 const sameWork = (a: Scrap, b: Scrap) => a.tool === b.tool && a.text.length < SCRAP_MAX_CHARS
   && essence(a.text) === essence(b.text) && essence(a.compare) === essence(b.compare);
 
 /** Adds or refreshes a scrap. The same work keeps its place on the mat instead of piling up. */
 export function keepScrap(list: readonly Scrap[], next: Scrap) {
-  const twins = list.filter(item => item.id !== CLOCK_ID && (item.id === next.id || sameWork(item, next)));
-  const [old] = twins;
+  const twins = list.filter(item => !isFixture(item) && (item.id === next.id || sameWork(item, next)));
+  const old = twins.find(item => item.id === next.id) ?? twins[0];
   const kept: Scrap = {
     ...next,
     createdAt: Math.min(next.createdAt, ...twins.map(item => item.createdAt)),
@@ -63,11 +83,11 @@ export function keepScrap(list: readonly Scrap[], next: Scrap) {
   return { list: [...list.filter(item => !twins.includes(item)), kept], isNew: !twins.length };
 }
 
-/** Loose scraps clear themselves after a week. The clock and pinned scraps stay. */
+/** Loose scraps clear themselves after a week. The clock, pull requests and pinned scraps stay. */
 export function tidyScraps(list: readonly Scrap[], now: number) {
-  const recent = list.filter(item => item.id !== CLOCK_ID && !item.pinned && now - item.usedAt < SCRAP_LIFETIME)
+  const recent = list.filter(item => !isFixture(item) && !item.pinned && now - item.usedAt < SCRAP_LIFETIME)
     .sort((a, b) => b.usedAt - a.usedAt).slice(0, SCRAP_LIMIT);
-  return list.filter(item => item.id === CLOCK_ID || item.pinned || recent.includes(item));
+  return list.filter(item => isFixture(item) || item.pinned || recent.includes(item));
 }
 
 /** The first gap on the mat, reading left to right, on the 22px squares. */

@@ -5,6 +5,7 @@ import { useOutputAction, scramble } from './scramble';
 
 import { ChoiceGroup } from '@/components/choice-group';
 import { SplitPanes } from '@/components/bubble';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { Activity, useEffect, useMemo, useState } from 'react';
@@ -50,6 +51,7 @@ export default function Base64Tool({ initial }: ToolProps) {
 
 function Base64Panel({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
+  useKeepEdits(initial, 'base64', input);
   const [mode, setMode] = useState<Base64Mode>('decode');
   const { trigger, capture, action, consume } = useOutputAction();
   const pane = useRef<HTMLPreElement>(null);
@@ -120,6 +122,7 @@ function parseJwt(token: string) {
 
 function JwtPanel({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
+  useKeepEdits(initial, 'base64', input);
   const result = useMemo(() => (input.trim() ? parseJwt(input) : null), [input]);
   const { capture, action, consume } = useOutputAction();
   const cards = useRef<HTMLDivElement>(null);

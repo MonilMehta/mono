@@ -10,6 +10,7 @@ import { CaseSensitive } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
 import { EmptyState, ToolBar, ToolCard } from '@/components/tool-card';
 import { CASES, transformText, type TextOptions } from '@/lib/text-tools';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 
 const defaults: TextOptions = { casing: 'Original', trim: false, unique: false, removeBlank: false, sort: 'original' };
@@ -24,6 +25,7 @@ function stats(value: string) {
 
 export default function TextTool({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
+  useKeepEdits(initial, 'text', input);
   const [options, setOptions] = useState(defaults);
   const text = useDeferredValue(input);
   const output = useMemo(() => transformText(text, options), [text, options]);

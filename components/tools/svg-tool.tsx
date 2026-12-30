@@ -1,6 +1,7 @@
 'use client';
 
 import { ChoiceGroup } from '@/components/choice-group';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { countLabel, outline } from '@/lib/svg-draw';
@@ -24,6 +25,7 @@ type TabMode = 'minify' | 'jsx' | 'rn' | 'uri';
 
 export default function SvgTool({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
+  useKeepEdits(initial, 'svg', input);
   const [showOutput, setShowOutput] = useState(Boolean(initial?.text));
   const [isDragging, setIsDragging] = useState(false);
   const [tab, setTab] = useState<TabMode>('minify');

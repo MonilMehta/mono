@@ -11,10 +11,10 @@ import { undo, redo } from '@codemirror/commands';
 import { useTheme } from '@/components/theme-provider';
 import JsonViewer from '@/components/json-viewer';
 import { CopyButton } from '@/components/copy-button';
-import type { ToolProps } from '@/lib/paste-routing';
+import type { ToolInput, ToolProps } from '@/lib/paste-routing';
 import { formatJsonPathSegment, formatJsonSource, parseJson } from '@/lib/json-utils';
 import { useSearchParams } from 'next/navigation';
-import { SCRAP_MAX_CHARS } from '@/lib/desk';
+import { replaced, SCRAP_MAX_CHARS } from '@/lib/desk';
 import { useKeepWork } from '@/lib/desk-store';
 import { useFormatter } from './json-tool';
 import { useJsonDiff } from './json-diff';
@@ -26,7 +26,7 @@ import styles from './json-workspace.module.css';
 
 const SAMPLE = '{\n  "name": "My project",\n  "enabled": true,\n  "items": [\n    { "id": 1, "label": "First item" }\n  ]\n}';
 const OUTLINE_LIMIT = 2000;
-type Draft = { view: { current: EditorView | null }; id: number; name: string; original: string; text: string };
+type Draft = { view: { current: EditorView | null }; id: number; name: string; original: string; text: string; /** Desk cards for the document and its comparison. */ card: string; diffCard: string };
 type Panel = 'Outline' | 'Changes' | 'Tree' | null;
 type Entry = { path: string; from: number; to: number; depth: number; value: string };
 
@@ -61,9 +61,10 @@ function Changes({ original, text }: Pick<Draft, 'original' | 'text'>) {
     : chunk.removed ? <del key={i}>{chunk.value}</del> : chunk.value)}</pre>;
 }
 
-function draft(id: number, text = '', name = id === 1 ? 'untitled.json' : `untitled-${id}.json`): Draft {
+function draft(id: number, { text = '', name = id === 1 ? 'untitled.json' : `untitled-${id}.json`, compare, work = crypto.randomUUID() }: ToolInput = {}): Draft {
   text = text.replace(/\r\n?/g, '\n');
-  return { id, name, text, original: text, view: { current: null } };
+  const other = crypto.randomUUID();
+  return { id, name, text, original: text, view: { current: null }, card: compare === undefined ? work : other, diffCard: compare === undefined ? other : work };
 }
 
 const modes = ['Format', 'Editor', 'Diff'] as const;
@@ -81,7 +82,7 @@ export default function JsonEditorTool({ initial }: ToolProps) {
     // Text sent from another tool opens formatted. Otherwise keep the mode you left.
     else if (initial) setMode(initial.compare === undefined ? 'Format' : 'Diff');
   }, [route, initial]);
-  const [docs, setDocs] = useState(() => [draft(1, initial?.text, initial?.name)]);
+  const [docs, setDocs] = useState(() => [draft(1, initial)]);
   const [active, setActive] = useState(1);
   const nextID = useRef(2);
   const lastInput = useRef(initial);
@@ -104,18 +105,25 @@ export default function JsonEditorTool({ initial }: ToolProps) {
   const formatter = useFormatter(text, update, activeView, formatting && (route === 'json' || route === 'json-editor'), active, incoming.current === active);
   const diff = useJsonDiff(comparing, text, update, activeView, isDark, initial?.compare);
   // The last valid document stays on the desk.
-  const session = useRef('');
+  const seen = useRef({ active, text });
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = { active, text };
+    // Something new pasted over the old text gets cards of its own.
+    if (before.active === active && replaced(before.text, text)) setDocs(list => list.map(doc =>
+      doc.id === active ? { ...doc, card: crypto.randomUUID(), diffCard: crypto.randomUUID() } : doc));
+  }, [active, text]);
   const kept = useMemo(() => {
     const compare = comparing && diff.right.trim() ? diff.right : undefined;
     if (!text.trim() || text.length + (compare?.length ?? 0) > SCRAP_MAX_CHARS || !parseJson(text).ok || (compare && !parseJson(compare).ok)) return null;
-    session.current ||= crypto.randomUUID();
-    return { id: `${session.current}-${active}${compare ? '-diff' : ''}`, tool: 'json' as const, text, name, compare };
-  }, [text, name, active, comparing, diff.right]);
-  useKeepWork(kept);
+    return { id: compare ? current.diffCard : current.card, tool: 'json' as const, text, name, compare };
+  }, [text, name, current.card, current.diffCard, comparing, diff.right]);
+  const left = useRef(new Map(initial?.work ? [[initial.work, initial.text ?? '']] : []));
+  useKeepWork(kept, left);
   useEffect(() => { if (incoming.current === active) incoming.current = 0; }, [active]);
 
-  function add(value = '', filename?: string) {
-    const next = draft(nextID.current++, value, filename);
+  function add(input?: ToolInput) {
+    const next = draft(nextID.current++, input);
     setDocs(list => [...list, next]);
     setActive(next.id);
   }
@@ -123,8 +131,24 @@ export default function JsonEditorTool({ initial }: ToolProps) {
   useEffect(() => {
     if (!initial || initial === lastInput.current) return;
     lastInput.current = initial;
+    // A card that is already open goes back to its own tab.
+    const { work = '', text: value = '' } = initial;
+    const open = docs.find(doc => (initial.compare === undefined ? doc.card : doc.diffCard) === work);
+    const changedElsewhere = left.current.get(work) !== value;
+    left.current.set(work, value);
+    if (open) {
+      setActive(open.id);
+      // What you were typing here stays, unless another browser tab has changed the card since.
+      if (changedElsewhere) {
+        seen.current = { active: open.id, text: value };
+        setDocs(list => list.map(doc => doc.id === open.id ? { ...doc, text: value } : doc));
+      }
+      return;
+    }
     incoming.current = nextID.current;
-    add(initial.text, initial.name);
+    add(initial);
+  // Runs once for each piece of work sent here, not on every edit.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial]);
 
   function close(doc: Draft) {
@@ -181,7 +205,7 @@ export default function JsonEditorTool({ initial }: ToolProps) {
   }
 
   return <>
-    <JsonHeader filename={name} text={text} onOpen={formatting ? formatter.load : add}>
+    <JsonHeader filename={name} text={text} onOpen={formatting ? formatter.load : (text, name) => add({ text, name })}>
       <ChoiceGroup className={styles.modes} aria-label="JSON mode">
         {modes.map(item => <button key={item} aria-pressed={mode === item} onClick={() => setMode(item)}>{item}</button>)}
       </ChoiceGroup>

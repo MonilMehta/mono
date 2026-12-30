@@ -3,17 +3,19 @@
 import { useLeavingRow } from './row-motion';
 import { ChoiceGroup } from '@/components/choice-group';
 import { animate, AnimatePresence, motion, type PanInfo, useMotionTemplate, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
-import { Archive, ArrowUp, Braces, LayoutGrid, List, CheckCircle2, Circle, ExternalLink, FileText, GitPullRequest, ImagePlus, Link2, Pin, Plus, PenTool, RotateCcw, Search, Sparkles, Terminal, Trash2, X } from 'lucide-react';
+import { Archive, ArrowUp, Braces, LayoutGrid, List, CheckCircle2, Circle, ExternalLink, FileText, GitPullRequest, ImagePlus, Link2, Pin, Plus, PenTool, RefreshCw, RotateCcw, Search, Sparkles, Terminal, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GitHubInbox, GitHubPage, type useGitHubInbox } from './github-inbox';
-import { taskStates, type Match } from '@/lib/github-inbox';
+import { mergeMatches, pullGroups, taskStates, type Match } from '@/lib/github-inbox';
 import { TaskEditor } from './task-editor';
 import { detectText, routeFile, type ToolInput, type ToolProps } from '@/lib/paste-routing';
 import type { ToolId } from '@/lib/tools-registry';
-import { ago, CLOCK_ID, dayCounts, freeSpot, scrapHeight, snap, SCRAP_WIDTH, SQUARE, type Rect, type Scrap } from '@/lib/desk';
+import { ago, CLOCK_ID, dayCounts, freeSpot, isFixture, PULLS_ID, scrapHeight, snap, SCRAP_WIDTH, SQUARE, type Rect, type Scrap } from '@/lib/desk';
 import { changeScrap, keepWork, removeScraps, restoreScraps, useDesk } from '@/lib/desk-store';
 import { MatField, weeksShown, type Glow, type MatFieldHandle } from './mat-field';
-import { growInto, ScrapIcon, ScrapPaper, scrapTitle, scrapWord } from './desk-scrap';
+import { growInto, ScrapIcon, scrapLine, ScrapPaper, scrapTitle, scrapWord } from './desk-scrap';
+import { Pulls, pullsNote } from './desk-pulls';
+import { MatShelf } from './mat-shelf';
 import { createPortal } from 'react-dom';
 import { changedRecords, mergeRecords } from '@/lib/artifact-sync';
 import { boardPlacement, boardPosition, nextBoardLayer, BOARD_CARD_WIDTH, type BoardPosition } from '@/lib/task-board';
@@ -212,7 +214,7 @@ function StudioCard({ kind, label, meta, priority, text, image, imageAlt, focuse
 type DashboardProps = Required<Pick<ToolProps, 'openTool'>> & {
   inbox: ReturnType<typeof useGitHubInbox>;
   isInbox: boolean;
-  navigate: (page: 'tasks') => void;
+  navigate: (page: 'tasks' | 'github') => void;
 };
 
 export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardProps) {
@@ -390,13 +392,16 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   useEffect(() => {
     const board = boardRef.current;
     if (!board) return;
-    const measure = () => setBoardSize(previous => {
-      const next = { width: board.clientWidth, height: board.clientHeight, compact: board.parentElement!.clientWidth < 560 };
-      return Object.entries(next).every(([key, value]) => previous[key as keyof typeof next] === value) ? previous : next;
-    });
+    const scroller = board.parentElement!;
+    const measure = () => {
+      // Read now: on a phone the board may already be gone when React applies this.
+      const next = { width: board.clientWidth, height: board.clientHeight, compact: scroller.clientWidth < 560 };
+      if (!board.isConnected) return;
+      setBoardSize(previous => Object.entries(next).every(([key, value]) => previous[key as keyof typeof next] === value) ? previous : next);
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(board);
-    observer.observe(board.parentElement!);
+    observer.observe(scroller);
     measure();
     return () => observer.disconnect();
   }, [showList, isInbox]);
@@ -466,7 +471,9 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
 
   function openScrap(scrap: Scrap, card?: Element | null) {
     if (scrap.id === CLOCK_ID) return openTool('timestamp', {});
-    growInto(card, () => openTool(scrap.tool, { text: scrap.text, name: scrap.name, compare: scrap.compare }));
+    const { id, tool, text, name, compare } = scrap;
+    if (tool === 'github') return navigate('github');
+    growInto(card, () => openTool(tool, { text, name, compare, work: id }));
   }
 
   function clearScraps(items: Scrap[]) {
@@ -644,6 +651,12 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     }
   }
 
+  // The clock always stays, and the pull requests card can only be thrown away.
+  function cardTargetAt(point: PanInfo['point'], id?: string) {
+    const target = dropTargetAt(point);
+    return id === CLOCK_ID || (id === PULLS_ID && target !== 'basket') ? undefined : target;
+  }
+
   function stackTargetAt(point: PanInfo['point'], memberIds: string[]) {
     let target: Artifact | undefined;
     let highestLayer = -1;
@@ -742,7 +755,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     previewX.set(position.x);
     previewY.set(position.y);
     if (!reducedMotion) void animate(previewTilt, Math.max(-4, Math.min(4, info.velocity.x / 250)), CARD_SPRING);
-    const target = dragPreview?.id === CLOCK_ID ? undefined : dropTargetAt(info.point);
+    const target = cardTargetAt(info.point, dragPreview?.id);
     const board = boardRef.current;
     if (board && dragPreview) {
       const bounds = board.getBoundingClientRect();
@@ -761,7 +774,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     const session = dragSessionRef.current;
     setStackTargetId(undefined);
     field.current?.hold(null);
-    const destination = dragPreview.id === CLOCK_ID ? undefined : dropTargetAt(info.point);
+    const destination = cardTargetAt(info.point, dragPreview.id);
     if (destination) {
       putAwayCard(dragPreview, destination);
       return;
@@ -828,7 +841,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   const wallIds = wallItems.map((item) => item.id).join(',');
   // The same column count that tasks reflow by, so both rearrange together.
   const columnsAt = (width: number) => Math.floor((width - 28) / (BOARD_CARD_WIDTH + 28));
-  const loose = scraps.filter(scrap => scrap.id !== CLOCK_ID);
+  const loose = scraps.filter(scrap => !isFixture(scrap));
   const placedScraps = scraps.filter(scrap => scrap.boardPosition);
   const taskRects = wallItems.filter(item => item.boardPosition)
     .map(item => ({ ...boardPlacement(0, boardWidth, item.boardPosition), width: BOARD_CARD_WIDTH, height: taskCardHeight(item.kind ?? 'note') }));
@@ -849,6 +862,18 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   const looseScraps = loose.filter(scrap => !scrap.pinned);
   const matchingScraps = loose.filter(scrap => !query || `${scrapTitle(scrap)} ${scrap.tool} ${scrap.text.slice(0, 20_000)}`.toLowerCase().includes(query))
     .sort((left, right) => right.usedAt - left.usedAt);
+  const connected = Boolean(inbox.login);
+  const pulls = useMemo(() => {
+    const states = taskStates(artifacts);
+    // The same rule as the inbox: what you pinned or hid does not come back here.
+    return pullGroups(mergeMatches(inbox.sections).filter(item => !states.has(item.html_url) && inbox.hidden[item.id] !== item.updated_at && (inbox.filters.drafts || !item.draft)));
+  }, [artifacts, inbox.sections, inbox.hidden, inbox.filters]);
+  const openPulls = pulls.reduce((sum, group) => sum + group.total, 0);
+  const pullsLabel = connected ? `${openPulls} pull request${openPulls === 1 ? '' : 's'}` : 'Reconnect GitHub';
+  const recent = [...scraps.filter(scrap => scrap.id === PULLS_ID && 'pull requests github'.includes(query)), ...matchingScraps];
+  const paper = (scrap: Scrap) => scrap.tool === 'github'
+    ? <ScrapPaper scrap={scrap} now={now} note={pullsNote(inbox, now)}><Pulls connected={connected} groups={pulls} connect={() => navigate('github')} /></ScrapPaper>
+    : <ScrapPaper scrap={scrap} now={now} />;
   const composing = showList || composerOpen || Boolean(draft) || Boolean(pendingImage);
   const onDay = useCallback((next: { date: Date; count: number } | null) => setDay(previous =>
     previous?.date.getTime() === next?.date.getTime() ? previous : next), []);
@@ -860,7 +885,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
       ...taskRects,
       ...scraps.filter(scrap => !ids.includes(scrap.id)).map(scrap => ({ ...boardPlacement(0, boardWidth, scrap.boardPosition), width: SCRAP_WIDTH, height: scrapHeight(scrap) })),
     ];
-    const waiting = scraps.filter(scrap => ids.includes(scrap.id)).sort((left, right) => Number(right.id === CLOCK_ID) - Number(left.id === CLOCK_ID) || right.usedAt - left.usedAt);
+    const waiting = scraps.filter(scrap => ids.includes(scrap.id)).sort((left, right) => Number(right.id === CLOCK_ID) - Number(left.id === CLOCK_ID) || Number(right.id === PULLS_ID) - Number(left.id === PULLS_ID) || right.usedAt - left.usedAt);
     for (const scrap of waiting) {
       const size = { width: BOARD_CARD_WIDTH, height: scrapHeight(scrap) }, spot = freeSpot(taken, boardWidth, size);
       taken.push({ ...spot, ...size });
@@ -976,7 +1001,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
         {showList ? (
           <div className="task-list">
             {query && <div className="task-list-status">
-              <span role="status">{matches.length + matchingScraps.length === 1 ? '1 match' : `${matches.length + matchingScraps.length} matches`}</span>
+              <span role="status">{matches.length + recent.length === 1 ? '1 match' : `${matches.length + recent.length} matches`}</span>
               <button onClick={() => setCardQuery('')}>Clear search</button>
             </div>}
             {matches.map(item => (
@@ -995,10 +1020,10 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
                 <button className="task-list-action" aria-label={`Archive ${item.text}`} title="Archive" onClick={() => archiveArtifacts([item.id])}><Archive size={16} /></button>
               </div>
             ))}
-            {matchingScraps.map(scrap => (
-              <div className="task-list-row" key={scrap.id}>
+            {recent.map(scrap => (
+              <div className="task-list-row" key={scrap.id} data-work={scrap.id}>
                 <span className="task-list-action" aria-hidden="true"><ScrapIcon scrap={scrap} size={17} /></span>
-                <button className="task-list-title" title="Open" onClick={() => openScrap(scrap)}><span>{scrapTitle(scrap)}</span><small>{scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now)}</small></button>
+                <button className="task-list-title" title="Open" onClick={() => openScrap(scrap)}><span>{scrap.tool === 'github' ? pullsLabel : scrapLine(scrap)}</span><small>{scrap.tool === 'github' ? connected && pullsNote(inbox, now) : scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now)}</small></button>
                 <button className="task-list-action" aria-label={`Remove ${scrapTitle(scrap)}`} title="Remove" onClick={() => clearScraps([scrap])}><Trash2 size={16} /></button>
               </div>
             ))}
@@ -1086,18 +1111,18 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
               </AnimatePresence>
               {scraps.map((scrap, index) => {
                 if (!scrap.boardPosition || !boardWidth) return null;
-                const isClock = scrap.id === CLOCK_ID, height = scrapHeight(scrap), title = scrapTitle(scrap);
+                const isClock = scrap.id === CLOCK_ID, isPulls = scrap.id === PULLS_ID, height = scrapHeight(scrap), title = scrapTitle(scrap);
                 const place = boardPlacement(0, boardWidth, scrap.boardPosition), left = place.left, top = place.top + boardContentTop;
                 const angle = SETTLE_ANGLES[index % SETTLE_ANGLES.length] * (scrap.pinned ? 1 : 1.4);
                 const preview: DragPreview = { id: scrap.id, kind: 'note', label: title, meta: '', angle, priority: 'p2', memberIds: [scrap.id], height, width: SCRAP_WIDTH, focused: false, scrap };
-                return <div key={scrap.id} className={`board-task is-scrap ${scrap.autoWidth ? 'is-auto' : ''}`} style={{ left, top, width: SCRAP_WIDTH, height, zIndex: scrap.boardLayer ?? index + 2, opacity: draggingId === scrap.id ? 0 : 1 }}>
+                return <div key={scrap.id} data-work={scrap.id} className={`board-task is-scrap ${isPulls ? 'is-pulls' : ''} ${scrap.autoWidth ? 'is-auto' : ''}`} style={{ left, top, width: SCRAP_WIDTH, height, zIndex: scrap.boardLayer ?? index + 2, opacity: draggingId === scrap.id ? 0 : 1 }}>
                   <motion.div className="board-task-paper" initial={arrivingIdRef.current === scrap.id && !reducedMotion ? { opacity: 0, transform: `translateY(-30px) scale(1.07) rotate(${angle - 4}deg)` } : false}
                     animate={{ opacity: 1, transform: `translateY(0px) scale(1) rotate(${angle}deg)` }} transition={{ ...CARD_SPRING, opacity: { duration: 0.12 } }}>
-                    <ScrapPaper scrap={scrap} now={now} />
+                    {paper(scrap)}
                     {scrap.pinned && <span className="task-pushpin" data-priority="p2" aria-hidden="true" />}
                   </motion.div>
                   <motion.button ref={(element) => { if (element) dragProxyRefs.current.set(scrap.id, element); else dragProxyRefs.current.delete(scrap.id); }}
-                    className="board-task-drag" aria-label={isClock ? 'Copy Unix time' : `Open ${title}`} title={isClock ? 'Click to copy' : 'Click to open. Drag to move. Arrow keys move it too.'}
+                    className="board-task-drag" aria-label={isClock ? 'Copy Unix time' : isPulls ? 'Open GitHub inbox' : `Open ${title}`} title={isClock ? 'Click to copy' : 'Click to open. Drag to move. Arrow keys move it too.'}
                     onPointerDown={() => { movedCard.current = false; }}
                     onClick={event => {
                       if (event.detail !== 0 && movedCard.current) return;
@@ -1116,8 +1141,9 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
                     onDrag={(_event, info) => updateDrag(info)} onDragEnd={(_event, info) => finishDrag(info)} />
                   <div className="board-task-actions">
                     {isClock ? <button onClick={() => openTool('timestamp', {})} aria-label="Open Timestamp" title="Open Timestamp"><ExternalLink size={14} /></button> : <>
+                      {isPulls && connected && <button onClick={() => void inbox.fetchItems()} disabled={inbox.loading} aria-label="Refresh pull requests" title="Refresh"><RefreshCw size={14} /></button>}
                       <button className="delete-task" onClick={() => clearScraps([scrap])} aria-label={`Remove ${title}`} title="Remove"><Trash2 size={15} /></button>
-                      {!scrap.unsaved && <button aria-pressed={Boolean(scrap.pinned)} onClick={() => { changeScrap(scrap.id, { pinned: !scrap.pinned, autoWidth: undefined }); if (!scrap.pinned) waveFrom(scrap.id, .7); }}
+                      {!scrap.unsaved && !isPulls && <button aria-pressed={Boolean(scrap.pinned)} onClick={() => { changeScrap(scrap.id, { pinned: !scrap.pinned, autoWidth: undefined }); if (!scrap.pinned) waveFrom(scrap.id, .7); }}
                         aria-label={scrap.pinned ? `Unpin ${title}` : `Pin ${title}`} title={scrap.pinned ? 'Unpin' : 'Pin to keep. Loose work clears after a week.'}><Pin size={15} fill={scrap.pinned ? 'currentColor' : 'none'} /></button>}
                     </>}
                   </div>
@@ -1147,6 +1173,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
             <p>{showList ? 'Add a thought or screenshot above.' : 'It lands here and opens in the right tool.'}</p>
           </div>
         )}
+        {!query && <MatShelf key={view} items={showList ? recent : recent.filter(scrap => scrap.boardPosition)} open={openScrap} label={scrap => scrap.tool === 'github' ? pullsLabel : undefined} />}
         <footer className="task-board-footer">
           <button ref={archiveRef} onClick={() => setDrawerView('archive')} className={`task-quiet-button ${dropTarget === 'archive' ? 'is-drop-target' : ''}`} aria-label="Open archived items">
             <Archive size={15} />Archive<span className="task-count">{archivedArtifacts.length}</span>
@@ -1196,7 +1223,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
           <motion.div className="task-drag-lift" style={{ transform: previewLiftTransform }}>
             <motion.span className="task-lift-shadow" style={{ opacity: previewShadow }} aria-hidden="true" />
             {dragPreview.memberIds.length > 1 && <div className="task-paper-stack" />}
-            {dragPreview.scrap ? <ScrapPaper scrap={dragPreview.scrap} now={now} /> : <StudioCard {...dragPreview} />}
+            {dragPreview.scrap ? paper(dragPreview.scrap) : <StudioCard {...dragPreview} />}
             {(!dragPreview.scrap || dragPreview.scrap.pinned) && <span className="task-pushpin" data-priority={dragPreview.priority} aria-hidden="true" />}
           </motion.div>
         </motion.div>

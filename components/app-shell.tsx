@@ -159,9 +159,10 @@ function AppShellInner() {
 
   const [handoff, setHandoff] = useState<{ tool: ToolId; input: ToolInput }>();
   const openWithInput = useCallback((tool: ToolId, input: ToolInput) => {
-    setHandoff({ tool, input });
     // Work sent to a tool stays on the desk. Credentials are kept in memory only.
-    if (input.text && tool !== 'qr') void keepWork({ tool, text: input.text, name: input.name, compare: input.compare });
+    const work = input.text && tool !== 'qr' ? input.work ?? crypto.randomUUID() : undefined;
+    setHandoff({ tool, input: { ...input, work } });
+    if (work) void keepWork({ id: work, tool, text: input.text, name: input.name, compare: input.compare });
     setTool(tool);
   }, [setTool]);
   useEffect(() => {

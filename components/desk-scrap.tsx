@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { GitCompare } from 'lucide-react';
+import { GitCompare, GitPullRequest } from 'lucide-react';
 import { ago, CLOCK_ID, scrapHeight, type Scrap } from '@/lib/desk';
 import { compareJson } from '@/lib/json-compare';
 import { getTool } from '@/lib/tools-registry';
@@ -13,8 +13,18 @@ export const scrapWord = ({ tool, compare }: Pick<Scrap, 'tool' | 'compare'>) =>
 
 export function scrapTitle(scrap: Scrap) {
   if (scrap.id === CLOCK_ID) return 'Unix time';
+  if (scrap.tool === 'github') return 'Pull requests';
   if (scrap.compare !== undefined) return 'Diff';
-  return scrap.name && !/^untitled/.test(scrap.name) ? scrap.name : getTool(scrap.tool)?.label ?? 'Text';
+  return scrap.name && !/^(untitled|pasted\.md$)/.test(scrap.name) ? scrap.name : getTool(scrap.tool)?.label ?? 'Text';
+}
+
+/** Enough of the work to tell two cards of one kind apart, in a single line. */
+export function scrapLine(scrap: Scrap) {
+  const title = scrapTitle(scrap);
+  if (scrap.compare !== undefined || scrap.unsaved || scrap.tool === 'svg' || title === scrap.name) return title;
+  const sample = scrap.text.slice(0, 400);
+  // Minified and formatted JSON read the same here.
+  return (scrap.tool === 'json' ? sample.replace(/"\s*:\s*/g, '": ').replace(/,\s*(?=["{[])/g, ', ') : sample).trim().replace(/^https?:\/\//, '').replace(/["{}[\]#*`]+/g, ' ').replace(/\s+/g, ' ').replace(/ (?=[:,])/g, '').trim().slice(0, 80) || title;
 }
 
 function colored(json: string) {
@@ -78,17 +88,17 @@ function Content({ scrap: { id, tool, text, compare } }: { scrap: Scrap }) {
 }
 
 export function ScrapIcon({ scrap, size }: { scrap: Scrap; size: number }) {
-  const Icon = scrap.compare !== undefined ? GitCompare : getTool(scrap.tool)?.icon;
+  const Icon = scrap.compare !== undefined ? GitCompare : scrap.tool === 'github' ? GitPullRequest : getTool(scrap.tool)?.icon;
   return Icon && <Icon size={size} />;
 }
 
-export function ScrapPaper({ scrap, now }: { scrap: Scrap; now: number }) {
+export function ScrapPaper({ scrap, now, note, children }: { scrap: Scrap; now: number; note?: string; children?: ReactNode }) {
   return <article className="task-paper scrap-paper" style={{ height: scrapHeight(scrap) }}>
     <div className="scrap-heading">
       <ScrapIcon scrap={scrap} size={14} /><span>{scrapTitle(scrap)}</span>
-      {scrap.id !== CLOCK_ID && <small title={scrap.unsaved ? 'This looks like it holds a password or token, so Mono forgets it when you reload.' : undefined}>{scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now)}</small>}
+      {scrap.id !== CLOCK_ID && <small title={scrap.unsaved ? 'This looks like it holds a password or token, so Mono forgets it when you reload.' : undefined}>{note ?? (scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now))}</small>}
     </div>
-    <Content scrap={scrap} />
+    {children ?? <Content scrap={scrap} />}
   </article>;
 }
 

@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { Pipette, Shuffle } from 'lucide-react';
 import { ToolCard } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 import { hexToRgb, rgbToHex, rgbToHsl, hslToRgb, parseRgb, parseHsl, type Hsl } from '@/lib/color-values';
 
@@ -19,6 +20,8 @@ export default function ColorTool({ initial }: ToolProps) {
   });
   const [draft, setDraft] = useState<{ field: Field; text: string; invalid: boolean }>();
   const hex = rgbToHex(rgb);
+  // Every pick is the same card, however far the colour moves.
+  useKeepEdits(initial, 'color', hex, { single: true });
   const rgbStr = `${rgb.r}, ${rgb.g}, ${rgb.b}`;
   const hslStr = `${hsl.h}, ${hsl.s}%, ${hsl.l}%`;
   const linear = (n: number) => n <= 10 ? n / 3294.6 : ((n / 255 + 0.055) / 1.055) ** 2.4;

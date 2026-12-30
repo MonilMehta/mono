@@ -5,18 +5,21 @@ import { ChoiceGroup } from '@/components/choice-group';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Clock, ExternalLink, GitPullRequest, Pin, Settings2, LayoutGrid, RefreshCw } from 'lucide-react';
 import { defaults, loadInbox, mergeMatches, sources, type Filters, type Match, type Section, type Source } from '@/lib/github-inbox';
+import { PULLS_ID } from '@/lib/desk';
+import { removeScraps, showPulls, useDesk } from '@/lib/desk-store';
 import styles from './github-inbox.module.css';
 
 type Priority = 'p0' | 'p1' | 'p2';
 
 // Connection lives in the app shell so visiting another tool doesn't discard it.
-// Never put the token, search results or filters in browser storage.
+// Never put the token, search results or filters in browser storage. The Desk card only marks where to reconnect.
 export function useGitHubInbox() {
   const [username, setUsername] = useState('');
   const [token, setToken] = useState('');
   const [login, setLogin] = useState('');
   const [sections, setSections] = useState<Section[]>([]);
   const [filters, setFilters] = useState(defaults);
+  const [loadedAt, setLoadedAt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [hidden, setHidden] = useState<Record<number, string>>({});
@@ -42,6 +45,8 @@ export function useGitHubInbox() {
         setError(result.sections[0].error ?? 'Could not load your inbox.');
         return;
       }
+      if (!login) void showPulls();
+      setLoadedAt(Date.now());
       setLogin(result.login);
       setSections(result.sections);
       setFilters(next);
@@ -62,9 +67,10 @@ export function useGitHubInbox() {
     setError('');
     setLoading(false);
     setHidden({});
+    removeScraps([PULLS_ID]);
   }
   return {
-    login, username, setUsername, token, setToken, sections, loading, error, filters, hidden, setHidden, fetchItems, disconnect,
+    login, loadedAt, username, setUsername, token, setToken, sections, loading, error, filters, hidden, setHidden, fetchItems, disconnect,
     options, setOptions, repo, setRepo, source, setSource, priority, setPriority, selected, select, all, showAll,
   };
 }
@@ -117,6 +123,7 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
   const { options, setOptions, repo, setRepo, source, setSource, priority, setPriority, selected, select, all, showAll } = inbox;
   const leave = useLeavingRow();
   const results = useRef<HTMLDivElement>(null);
+  const { ready, scraps } = useDesk();
   const [notice, setNotice] = useState('');
   const items = mergeMatches(sections);
   const repos = [...new Set(items.map(item => item.repo))].sort();
@@ -187,6 +194,7 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
       <strong className={styles.account}><GitPullRequest size={15}/> @{login}</strong>
       <button onClick={() => { setNotice(''); void fetchItems(); }} disabled={loading}><RefreshCw size={14}/>{loading ? 'Loading…' : 'Refresh'}</button>
       <button onClick={() => setOptions(options ? null : filters)} aria-expanded={!!options}><Settings2 size={14}/> Sources</button>
+      {ready && !scraps.some(scrap => scrap.id === PULLS_ID) && <button onClick={() => void showPulls()}><LayoutGrid size={14}/> Show on Desk</button>}
       <button onClick={() => { disconnect(); setOptions(null); setNotice(''); select([]); setSource(''); setRepo(''); showAll(false); }}>Disconnect</button>
     </div>
     {settings}

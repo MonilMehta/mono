@@ -2,6 +2,7 @@
 
 import { ChoiceGroup } from '@/components/choice-group';
 import { SplitPanes, PaneTransitions } from '@/components/bubble';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { play, visible } from '@/components/motion';
@@ -59,6 +60,7 @@ function convertCurl(parsed: ParsedCurl, target: Target) {
 
 export default function CurlTool({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
+  useKeepEdits(initial, 'curl', input);
   const navigated = useContext(PaneTransitions);
   const [selected, setMode] = useState<Mode>();
   const mode = selected ?? 'convert';

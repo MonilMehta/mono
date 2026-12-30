@@ -5,6 +5,7 @@ import { useOutputAction } from './scramble';
 
 import { ChoiceGroup } from '@/components/choice-group';
 import { SplitPanes } from '@/components/bubble';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useMemo, useState } from 'react';
@@ -24,6 +25,7 @@ type Mode = 'csv-to-json' | 'json-to-csv' | 'json-to-md';
 
 export default function CsvTool({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
+  useKeepEdits(initial, 'csv', input);
   const [mode, setMode] = useState<Mode>(() => /^\s*[\[{]/.test(input) ? 'json-to-csv' : 'csv-to-json');
   const [delimiter, setDelimiter] = useState<Delimiter | 'auto'>('auto');
 

@@ -50,6 +50,24 @@ export function mergeMatches(sections: Section[]) {
   return [...items.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 }
 
+export type PullGroup = { label: string; total: number; items: Match[] };
+
+/** Open pull requests for the Desk: what waits for your review first, then your own. */
+export function pullGroups(items: readonly Match[], rows = 4): PullGroup[] {
+  const groups = ['To review', 'Yours', 'Also open'].map(label => ({ label, all: [] as Match[], shown: 0 }));
+  for (const item of items) {
+    if (!item.pull_request) continue;
+    const { reasons } = item;
+    groups[reasons.includes('review') ? 0 : reasons.includes('mine') || reasons.includes('changes') ? 1 : 2].all.push(item);
+  }
+  // Share the rows out one at a time, so a long review list never hides your own work.
+  for (let left = rows, given = true; left > 0 && given;) {
+    given = false;
+    for (const group of groups) if (left > 0 && group.shown < group.all.length) { group.shown++; left--; given = true; }
+  }
+  return groups.filter(group => group.all.length).map(({ label, all, shown }) => ({ label, total: all.length, items: all.slice(0, shown) }));
+}
+
 type LinkedTask = { sourceUrl?: string; archived?: boolean; completed?: boolean; deleted?: boolean };
 export function taskStates(tasks: LinkedTask[]) {
   const states = new Map<string, string>();

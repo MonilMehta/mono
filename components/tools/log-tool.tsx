@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { play, still, useFlip, visible } from '@/components/motion';
 
 import { ChoiceGroup } from '@/components/choice-group';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useEffect, useMemo, useState } from 'react';
@@ -26,6 +27,7 @@ const levelColor: Record<LogLevel, string> = {
 
 export default function LogTool({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
+  useKeepEdits(initial, 'log', input);
   const searchParams = useSearchParams();
   const requestedTool = searchParams.get('tool');
   const startTab = requestedTool === 'stack' || /^\s*\w*Error:[^\n]*\n\s*at\s/.test(initial?.text ?? '') ? 'stack' : 'logs';

@@ -401,6 +401,32 @@
   .scrap-small { margin: 2px 16px; overflow: hidden; color: #5f685a; font: 11px/1.5 var(--font-mono), monospace; text-overflow: ellipsis; white-space: nowrap; }
   .scrap-swatch { flex: 1; margin: 10px 16px 14px; border-radius: 3px; }
   .scrap-image { flex: 1; min-height: 0; margin: 10px 12px 12px; object-fit: contain; }
+  .is-pulls .board-task-paper { z-index: 2; }
+  .is-pulls :is(.scrap-pulls a, .scrap-connect) { pointer-events: auto; }
+  .scrap-pulls { margin: 5px 16px 0; color: #39443a; }
+  .scrap-pulls h3 { margin-top: 5px; color: #62695d; font-size: 11px; font-weight: 500; line-height: 18px; }
+  .scrap-pulls h3 span { font-variant-numeric: tabular-nums; }
+  .scrap-pulls a { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; line-height: 22px; }
+  .scrap-pulls a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scrap-pulls a small { flex-shrink: 0; margin-left: auto; color: #62695d; font-size: 11px; }
+  .scrap-pulls a:hover span { text-decoration: underline; text-underline-offset: 3px; }
+  .scrap-connect { align-self: flex-start; margin: auto 16px 16px; padding: 0 13px; height: 34px; border-radius: 9px; background: #34503f; color: #f6f4e8; font-size: 12px; font-weight: 500; }
+  .scrap-connect:hover { background: #2a4234; }
+  .is-pulls .board-task-actions { top: 6px; bottom: auto; }
+  .is-pulls:is(:hover, :focus-within) .scrap-heading small { visibility: hidden; }
+  .is-pulls .scrap-paper :focus-visible { outline: 2px solid #b8562f; outline-offset: 2px; border-radius: 4px; }
+  @media (hover: none) { .is-pulls .scrap-heading small { visibility: hidden; } }
+  .mat-shelf { position: absolute; bottom: var(--mat-footer); left: 28px; right: 28px; z-index: 150; display: flex; gap: 8px; pointer-events: none; clip-path: inset(-24px -24px 0); }
+  .mat-shelf[hidden] { display: none; }
+  .mat-shelf button { display: flex; align-items: center; gap: 7px; flex: 0 1 156px; min-width: 0; height: 44px; margin-bottom: -6px; padding: 0 12px 6px; border-radius: 4px 4px 0 0; background: #fdfcf6; color: #39443a; font-size: 12px; font-weight: 500; box-shadow: 0 -2px 10px #0d251e42; pointer-events: auto; transition: transform 160ms cubic-bezier(.23,1,.32,1); animation: shelf-in 260ms cubic-bezier(.23,1,.32,1) backwards; }
+  .dark .mat-shelf button { background: #ecece2; }
+  .mat-shelf svg { flex-shrink: 0; color: #6a7467; }
+  .mat-shelf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mat-shelf .mat-shelf-more { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  .mat-shelf button:focus-visible { outline-color: #efac7f; }
+  @media (hover: hover) { .mat-shelf button:hover { transform: translateY(-3px); } }
+  @keyframes shelf-in { from { transform: translateY(100%); } }
+  @media (prefers-reduced-motion: reduce) { .mat-shelf button { animation: none; transition: none; } .mat-shelf button:hover { transform: none; } }
   .scrap-growing { position: fixed; z-index: 35; background: var(--background); pointer-events: none; }
   .is-scrap.is-auto { transition: left 240ms cubic-bezier(.23,1,.32,1), top 240ms cubic-bezier(.23,1,.32,1); }
   @media (prefers-reduced-motion: reduce) { .is-scrap.is-auto { transition: none; } }

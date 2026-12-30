@@ -3,6 +3,7 @@
 import { CopyButton, drawTick } from '@/components/copy-button';
 import { play, visible } from '@/components/motion';
 import { ChoiceGroup } from '@/components/choice-group';
+import { useKeepEdits } from '@/lib/desk-store';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import {
@@ -108,6 +109,7 @@ const markdownComponents: Components = {
 
 export default function MarkdownTool({ initial }: ToolProps) {
   const [draft, setDraft] = useState<Draft>(() => initial?.text !== undefined ? { name: initial.name ?? 'pasted.md', text: initial.text } : WELCOME);
+  useKeepEdits(initial, 'markdown', draft.text, { name: draft.name === 'pasted.md' ? undefined : draft.name });
   const [preview, setPreview] = useState(draft.text);
   const [view, setView] = useState<View>('split');
   const windowRef = useBubble(view === 'split');
