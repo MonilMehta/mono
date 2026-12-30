@@ -431,16 +431,18 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
       if (document.querySelector('[role=dialog], dialog[open]')) return;
       const files = Array.from(event.clipboardData?.files ?? []);
       const image = files.find((file) => file.type.startsWith('image/'));
-      if (image) {
+      const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable=true]');
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      // Spreadsheets copy a picture of the cells along with their text. On the mat, the text is what you want.
+      // A picture file copied in Finder comes with only its name.
+      if (image && (typing || !text.trim() || text.trim() === image.name)) {
         event.preventDefault();
         setAttachment(image);
         return;
       }
-      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable=true]')) return;
-      const text = event.clipboardData?.getData('text/plain') ?? '';
-      if (files.length !== 1 && !text.trim()) return;
+      if (typing || (files.length !== 1 && !text.trim())) return;
       event.preventDefault();
-      if (files.length === 1) void dropFile(files[0]);
+      if (files.length === 1 && !image) void dropFile(files[0]);
       else dropWork(detectText(text), { text });
     };
     window.addEventListener('paste', handlePaste);
@@ -478,8 +480,10 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
 
   function clearScraps(items: Scrap[]) {
     removeScraps(items.map(item => item.id));
-    setCleared(items);
+    setCleared(previous => [...previous, ...items]);
   }
+
+  const undoClear = <button className="undo-clear" onClick={() => { restoreScraps(cleared); setCleared([]); }}>Undo</button>;
 
   function changeGlow() {
     const { next } = GLOWS[glow];
@@ -726,12 +730,14 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
         clearScraps([scrap]);
         if (!reducedMotion) setShred(n => n + 1);
       } else {
-        // Finished work joins the tasks. Anything that looks secret is only let go.
-        if (!scrap.unsaved) commitArtifacts(current => [{
-          id: crypto.randomUUID(), text: scrap.text, createdAt: Date.now(), kind: detectKind(scrap.text, false), priority: 'p2',
+        // Finished work joins the tasks, a comparison with both of its sides. Anything that is not saved is only let go.
+        const text = scrap.compare === undefined ? scrap.text : `Before\n${scrap.text}\n\nAfter\n${scrap.compare}`;
+        if (scrap.unsaved) clearScraps([scrap]);
+        else commitArtifacts(current => [{
+          id: crypto.randomUUID(), text, createdAt: Date.now(), kind: detectKind(text, false), priority: 'p2',
           archived: destination === 'archive', completed: destination === 'completed', completedAt: destination === 'completed' ? Date.now() : undefined,
         }, ...current]);
-        removeScraps([scrap.id]);
+        if (!scrap.unsaved) removeScraps([scrap.id]);
       }
     } else if (destination === 'basket') {
       deleteArtifacts(preview.memberIds);
@@ -1000,6 +1006,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
         }}>
         {showList ? (
           <div className="task-list">
+            {cleared.length > 0 && <div className="task-list-status"><span role="status">Removed {cleared.length === 1 ? scrapTitle(cleared[0]) : `${cleared.length} cards`}</span>{undoClear}</div>}
             {query && <div className="task-list-status">
               <span role="status">{matches.length + recent.length === 1 ? '1 match' : `${matches.length + recent.length} matches`}</span>
               <button onClick={() => setCardQuery('')}>Clear search</button>
@@ -1023,7 +1030,8 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
             {recent.map(scrap => (
               <div className="task-list-row" key={scrap.id} data-work={scrap.id}>
                 <span className="task-list-action" aria-hidden="true"><ScrapIcon scrap={scrap} size={17} /></span>
-                <button className="task-list-title" title="Open" onClick={() => openScrap(scrap)}><span>{scrap.tool === 'github' ? pullsLabel : scrapLine(scrap)}</span><small>{scrap.tool === 'github' ? connected && pullsNote(inbox, now) : scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now)}</small></button>
+                <button className="task-list-title" title="Open" onClick={() => openScrap(scrap)}
+                  ref={(element) => { if (element) dragProxyRefs.current.set(scrap.id, element); else dragProxyRefs.current.delete(scrap.id); }}><span>{scrap.tool === 'github' ? pullsLabel : scrapLine(scrap)}</span><small>{scrap.tool === 'github' ? connected && pullsNote(inbox, now) : scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now)}</small></button>
                 <button className="task-list-action" aria-label={`Remove ${scrapTitle(scrap)}`} title="Remove" onClick={() => clearScraps([scrap])}><Trash2 size={16} /></button>
               </div>
             ))}
@@ -1033,9 +1041,8 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
             <div ref={boardRef} className="cutting-mat" style={{ height: boardHeight }} aria-label="Task board">
               <MatField ref={field} width={boardWidth} height={boardSize.height} compact={boardSize.compact} glow={glow} days={days} onDay={onDay} />
               <div className="mat-heading">
-                <span>{pinnedCount} pinned, {looseScraps.length} loose {cleared.length > 0
-                  ? <button onClick={() => { restoreScraps(cleared); setCleared([]); }}>Undo</button>
-                  : looseScraps.length > 0 && <button onClick={() => clearScraps(looseScraps)}>Clear loose</button>}</span>
+                <span>{pinnedCount} pinned, {looseScraps.length} loose {looseScraps.length > 0 && <button key="clear" onClick={() => clearScraps(looseScraps)}>Clear loose</button>}
+                  {cleared.length > 0 && undoClear}</span>
                 <span>{day ? `${dayLabel.format(day.date)}: ${day.count === 0 ? 'nothing' : day.count === 1 ? '1 thing' : `${day.count} things`}` : weeks > 0 && `Last ${weeks} weeks, one square a day`}</span>
               </div>
               <div className="mat-ruler" aria-hidden="true">{Array.from({ length: Math.ceil((boardWidth - 56) / 110) }, (_, index) => <span key={index}>{index * 5}</span>)}</div>
@@ -1131,7 +1138,14 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
                     }}
                     drag dragSnapToOrigin dragMomentum={false} dragElastic={0}
                     onKeyDown={event => {
-                      if (event.key === 'Delete' || event.key === 'Backspace') { if (!isClock) clearScraps([scrap]); return; }
+                      if (event.key === 'Delete' || event.key === 'Backspace') {
+                        if (isClock) return;
+                        const card = event.currentTarget.parentElement!;
+                        // The clock is always there to take over.
+                        (card.nextElementSibling ?? card.previousElementSibling)?.querySelector<HTMLElement>('.board-task-drag')?.focus();
+                        clearScraps([scrap]);
+                        return;
+                      }
                       const step = ({ ArrowLeft: [-SQUARE, 0], ArrowRight: [SQUARE, 0], ArrowUp: [0, -SQUARE], ArrowDown: [0, SQUARE] } as Record<string, [number, number]>)[event.key];
                       if (!step) return;
                       event.preventDefault();
@@ -1173,7 +1187,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
             <p>{showList ? 'Add a thought or screenshot above.' : 'It lands here and opens in the right tool.'}</p>
           </div>
         )}
-        {!query && <MatShelf key={view} items={showList ? recent : recent.filter(scrap => scrap.boardPosition)} open={openScrap} label={scrap => scrap.tool === 'github' ? pullsLabel : undefined} />}
+        {!query && <MatShelf key={view} items={showList ? recent : recent.filter(scrap => boardWidth && scrap.boardPosition)} open={openScrap} label={scrap => scrap.tool === 'github' ? pullsLabel : undefined} />}
         <footer className="task-board-footer">
           <button ref={archiveRef} onClick={() => setDrawerView('archive')} className={`task-quiet-button ${dropTarget === 'archive' ? 'is-drop-target' : ''}`} aria-label="Open archived items">
             <Archive size={15} />Archive<span className="task-count">{archivedArtifacts.length}</span>

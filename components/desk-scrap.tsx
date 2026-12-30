@@ -96,7 +96,7 @@ export function ScrapPaper({ scrap, now, note, children }: { scrap: Scrap; now: 
   return <article className="task-paper scrap-paper" style={{ height: scrapHeight(scrap) }}>
     <div className="scrap-heading">
       <ScrapIcon scrap={scrap} size={14} /><span>{scrapTitle(scrap)}</span>
-      {scrap.id !== CLOCK_ID && <small title={scrap.unsaved ? 'This looks like it holds a password or token, so Mono forgets it when you reload.' : undefined}>{note ?? (scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now))}</small>}
+      {scrap.id !== CLOCK_ID && <small title={scrap.unsaved === 'secret' ? 'This looks like it holds a password or token, so Mono forgets it when you reload.' : scrap.unsaved ? 'This browser’s storage is full or switched off, so this is gone when you reload.' : undefined}>{note ?? (scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now))}</small>}
     </div>
     {children ?? <Content scrap={scrap} />}
   </article>;
@@ -105,7 +105,9 @@ export function ScrapPaper({ scrap, now, note, children }: { scrap: Scrap; now: 
 /** The scrap grows to fill the page, then the tool takes its place. */
 export function growInto(card: Element | null | undefined, open: () => void) {
   const page = card?.closest('main');
-  if (!card || !page || still() || document.querySelector('.scrap-growing')) return open();
+  // The second click of a double-click has nothing left to open.
+  if (document.querySelector('.scrap-growing')) return;
+  if (!card || !page || still()) return open();
   const from = card.getBoundingClientRect(), to = page.getBoundingClientRect(), sheet = document.createElement('div');
   sheet.className = 'scrap-growing';
   document.body.append(sheet);

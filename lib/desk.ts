@@ -11,8 +11,8 @@ export type Scrap = {
   compare?: string;
   createdAt: number;
   usedAt: number;
-  /** Looks like it holds a credential, so it is never written to storage. */
-  unsaved?: boolean;
+  /** Only in this tab: it looks like it holds a credential, or storage turned it away. Never written to storage. */
+  unsaved?: 'secret' | 'failed';
   /** Kept until removed, instead of clearing after a week. */
   pinned?: boolean;
   boardPosition?: BoardPosition;
@@ -27,7 +27,7 @@ export const CLOCK_ID = 'clock';
 export const PULLS_ID = 'pulls';
 export const isFixture = ({ id }: Pick<Scrap, 'id'>) => id === CLOCK_ID || id === PULLS_ID;
 export const SCRAP_WIDTH = 242;
-export const SCRAP_LIMIT = 12;
+export const SCRAP_LIMIT = 30;
 export const SCRAP_MAX_CHARS = 256 * 1024;
 export const SCRAP_LIFETIME = 7 * 864e5;
 export const SQUARE = 22;
@@ -35,13 +35,20 @@ export const SQUARE = 22;
 const HEIGHTS: Partial<Record<Scrap['tool'], number>> = { github: 198, json: 198, base64: 132, svg: 198, timestamp: 110, url: 110, color: 132, markdown: 154, log: 154 };
 export const scrapHeight = ({ tool, compare }: Pick<Scrap, 'tool' | 'compare'>) => compare !== undefined ? 154 : HEIGHTS[tool] ?? 132;
 
-/** Tokens, keys and auth headers stay in memory and disappear on reload. */
+/** Plain http pages have no crypto.randomUUID. */
+export const newId = () => crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+/** Tokens, keys, cookies and auth headers stay in memory and disappear on reload. Every repeat is bounded, so long text cannot stall it. */
 export function looksSecret(text: string) {
   return /\beyJ[\w-]{8,}\.[\w-]+\./.test(text)
     || /-----BEGIN [A-Z ]*PRIVATE KEY/.test(text)
-    || /\b(?:gh[opsur]_|github_pat_|sk-|sk_live_|rk_live_|xox[abprs]-|AKIA)[\w-]{12,}/.test(text)
-    || /:\/\/[^\s/:@]+:[^\s/@]+@/.test(text)
-    || /["']?\b[\w-]*(?:authorization|cookie|password|passwd|secret|token|api[-_]?key|private[-_]?key|credential)s?["']?\s*[:=]\s*["']?[^\s"',}]{4,}/i.test(text);
+    || /\b(?:gh[opsur]_|github_pat_|sk-|sk_live_|rk_live_|xox[abprs]-|AKIA|AIza)[\w-]{12,}/.test(text)
+    || /\bbearer\s+[\w.~+/-]{8,}/i.test(text)
+    // Login and cookie options, as in "Copy as cURL".
+    || (/^\s*curl\s/i.test(text) && /\s(?:-[a-zA-Z]{0,8}[ubU]|--(?:user|cookie|proxy-user|oauth2-bearer))(?:[\s='"]|\w+:)/.test(text))
+    || /[?&](?:sig|key)=[^\s&"']{8,}/i.test(text)
+    || /:\/\/[^\s/:@]{1,256}:[^\s/@]{1,256}@/.test(text)
+    || /(?:authorization|cookie|password|passwd|passphrase|\bpwd|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|credential|signature)s?["']?\s{0,8}[:=]\s{0,8}["']?[^\s"',}]{4,}/i.test(text);
 }
 
 // Formatting a document does not make it different work.
@@ -58,11 +65,18 @@ function shared(before: string, after: string) {
   return start + end;
 }
 
-/** One change that takes away most of the text starts different work, unless it only moved spaces around. */
+/** So little left that the text was being cleared, not edited. */
+export const cleared = (before: string, after: string) => after.trim().length < Math.max(Math.min(4, before.length), before.length / 20);
+
+/** One change that swaps most of the text for something else starts different work. Cutting, quoting and reformatting do not. */
 export function replaced(before: string, after: string) {
-  if (shared(before, after) * 2 >= before.length) return false;
-  const old = essence(before);
-  return shared(old, essence(after)) * 2 < old.length;
+  const same = shared(before, after);
+  if (same * 2 >= before.length) return false;
+  if (cleared(before, after)) return true;
+  if (same * 2 >= after.length) return false;
+  const letters = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, '');
+  const old = letters(before), next = letters(after);
+  return !next.includes(old) && shared(old, next) * 2 < old.length;
 }
 
 const sameWork = (a: Scrap, b: Scrap) => a.tool === b.tool && a.text.length < SCRAP_MAX_CHARS
@@ -93,13 +107,14 @@ export function tidyScraps(list: readonly Scrap[], now: number) {
 /** The first gap on the mat, reading left to right, on the 22px squares. */
 export function freeSpot(taken: readonly Rect[], width: number, size: { width: number; height: number }) {
   const columns = Math.max(1, Math.floor((width - 56 - size.width) / SQUARE) + 1);
-  for (let row = 0; row < 400; row++) for (let column = 0; column < columns; column++) {
-    const left = 28 + column * SQUARE, top = 52 + row * SQUARE;
+  const lowest = Math.max(52, ...taken.map(other => other.top + other.height + 16));
+  for (let top = 52; top < lowest; top += SQUARE) for (let column = 0; column < columns; column++) {
+    const left = 28 + column * SQUARE;
     // Cards are slightly tilted, so they need more room above and below than beside each other.
     if (!taken.some(other => left < other.left + other.width + 8 && other.left < left + size.width + 8
       && top < other.top + other.height + 16 && other.top < top + size.height + 16)) return { left, top };
   }
-  return { left: 28, top: 52 };
+  return { left: 28, top: 52 + Math.ceil((lowest - 52) / SQUARE) * SQUARE };
 }
 
 export const snap = (value: number, origin: number) => origin + Math.round((value - origin) / SQUARE) * SQUARE;

@@ -1,5 +1,6 @@
 'use client';
 
+import { newId } from '@/lib/desk';
 import { keepWork } from '@/lib/desk-store';
 import { PaneTransitions } from './bubble';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, type ComponentType } from 'react';
@@ -160,7 +161,7 @@ function AppShellInner() {
   const [handoff, setHandoff] = useState<{ tool: ToolId; input: ToolInput }>();
   const openWithInput = useCallback((tool: ToolId, input: ToolInput) => {
     // Work sent to a tool stays on the desk. Credentials are kept in memory only.
-    const work = input.text && tool !== 'qr' ? input.work ?? crypto.randomUUID() : undefined;
+    const work = input.text && tool !== 'qr' ? input.work ?? newId() : undefined;
     setHandoff({ tool, input: { ...input, work } });
     if (work) void keepWork({ id: work, tool, text: input.text, name: input.name, compare: input.compare });
     setTool(tool);

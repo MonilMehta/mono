@@ -14,7 +14,7 @@ import { CopyButton } from '@/components/copy-button';
 import type { ToolInput, ToolProps } from '@/lib/paste-routing';
 import { formatJsonPathSegment, formatJsonSource, parseJson } from '@/lib/json-utils';
 import { useSearchParams } from 'next/navigation';
-import { replaced, SCRAP_MAX_CHARS } from '@/lib/desk';
+import { newId, replaced, SCRAP_MAX_CHARS } from '@/lib/desk';
 import { useKeepWork } from '@/lib/desk-store';
 import { useFormatter } from './json-tool';
 import { useJsonDiff } from './json-diff';
@@ -61,9 +61,9 @@ function Changes({ original, text }: Pick<Draft, 'original' | 'text'>) {
     : chunk.removed ? <del key={i}>{chunk.value}</del> : chunk.value)}</pre>;
 }
 
-function draft(id: number, { text = '', name = id === 1 ? 'untitled.json' : `untitled-${id}.json`, compare, work = crypto.randomUUID() }: ToolInput = {}): Draft {
+function draft(id: number, { text = '', name = id === 1 ? 'untitled.json' : `untitled-${id}.json`, compare, work = newId() }: ToolInput = {}): Draft {
   text = text.replace(/\r\n?/g, '\n');
-  const other = crypto.randomUUID();
+  const other = newId();
   return { id, name, text, original: text, view: { current: null }, card: compare === undefined ? work : other, diffCard: compare === undefined ? other : work };
 }
 
@@ -105,14 +105,14 @@ export default function JsonEditorTool({ initial }: ToolProps) {
   const formatter = useFormatter(text, update, activeView, formatting && (route === 'json' || route === 'json-editor'), active, incoming.current === active);
   const diff = useJsonDiff(comparing, text, update, activeView, isDark, initial?.compare);
   // The last valid document stays on the desk.
-  const seen = useRef({ active, text });
-  useEffect(() => {
-    const before = seen.current;
-    seen.current = { active, text };
+  const [seen, setSeen] = useState({ active, text });
+  // Decided while rendering, so new text is never saved over the earlier card. Text too long to keep is passed over.
+  if (text.length <= SCRAP_MAX_CHARS && (seen.active !== active || seen.text !== text)) {
+    setSeen({ active, text });
     // Something new pasted over the old text gets cards of its own.
-    if (before.active === active && replaced(before.text, text)) setDocs(list => list.map(doc =>
-      doc.id === active ? { ...doc, card: crypto.randomUUID(), diffCard: crypto.randomUUID() } : doc));
-  }, [active, text]);
+    if (seen.active === active && replaced(seen.text, text)) setDocs(list => list.map(doc =>
+      doc.id === active ? { ...doc, card: newId(), diffCard: newId() } : doc));
+  }
   const kept = useMemo(() => {
     const compare = comparing && diff.right.trim() ? diff.right : undefined;
     if (!text.trim() || text.length + (compare?.length ?? 0) > SCRAP_MAX_CHARS || !parseJson(text).ok || (compare && !parseJson(compare).ok)) return null;
@@ -140,7 +140,7 @@ export default function JsonEditorTool({ initial }: ToolProps) {
       setActive(open.id);
       // What you were typing here stays, unless another browser tab has changed the card since.
       if (changedElsewhere) {
-        seen.current = { active: open.id, text: value };
+        setSeen({ active: open.id, text: value });
         setDocs(list => list.map(doc => doc.id === open.id ? { ...doc, text: value } : doc));
       }
       return;

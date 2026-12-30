@@ -71,7 +71,7 @@ export function MatField({ ref, width, height, compact, glow, days, onDay }: Pro
 }
 
 function start(canvas: HTMLCanvasElement, mark: HTMLDivElement, onDay: Props['onDay']) {
-  const mat = canvas.parentElement!, brush = canvas.getContext('2d')!, still = calm();
+  const mat = canvas.parentElement!, scroller = mat.parentElement!, brush = canvas.getContext('2d')!, still = calm();
   let width = 0, height = 0, dot = SQUARE, columns = 0, rows = 0;
   let touch = new Float32Array(), lit = new Float32Array(), want = new Float32Array(), shade = new Float32Array(), noise = new Float32Array();
   let glow: Glow = 'color', days: ReadonlyMap<string, number> = new Map();
@@ -79,6 +79,8 @@ function start(canvas: HTMLCanvasElement, mark: HTMLDivElement, onDay: Props['on
   let waves: { x: number; y: number; time: number; strength: number }[] = [];
   let word = '', wordTimer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0, last = 0;
+  // Only the part of the mat near the screen is drawn. A long mat would need a canvas too large to paint.
+  let top = 0, span = 0;
   const squares = new Map<number, Date>();
 
   function wake() {
@@ -91,9 +93,10 @@ function start(canvas: HTMLCanvasElement, mark: HTMLDivElement, onDay: Props['on
     const elapsed = Math.min(48, now - last), look = glow === 'off' ? null : LOOKS[glow], quiet = still.matches;
     last = now;
     waves = waves.filter(item => now - item.time < 1200);
-    brush.clearRect(0, 0, width, height);
+    brush.clearRect(0, top, width, span);
     let busy = waves.length > 0;
-    for (let row = 0, i = 0; row < rows; row++) for (let column = 0; column < columns; column++, i++) {
+    const firstRow = Math.max(0, Math.floor((top - Y) / dot)), lastRow = Math.min(rows, Math.ceil((top + span - Y) / dot));
+    for (let row = firstRow, i = firstRow * columns; row < lastRow; row++) for (let column = 0; column < columns; column++, i++) {
       const x = X + column * dot, y = Y + row * dot, middleX = x + dot / 2, middleY = y + dot / 2;
       let aim = 0;
       if (look && !quiet) {
@@ -159,6 +162,29 @@ function start(canvas: HTMLCanvasElement, mark: HTMLDivElement, onDay: Props['on
     wake();
   }
 
+  /** Keeps the drawn part around what is on screen, in whole squares. */
+  function follow(force = false) {
+    if (!columns) return;
+    const seen = scroller.scrollTop, view = scroller.clientHeight, need = Math.min(height, Math.ceil(view * 2 / SQUARE) * SQUARE);
+    if (!force && span === need && seen >= top && Math.min(height, seen + view) <= top + span) return;
+    const from = Math.floor(top / dot) * columns, to = Math.ceil((top + span) / dot + 2) * columns;
+    top = Math.max(0, Math.min(Math.ceil((height - need) / SQUARE) * SQUARE, Math.round((seen - (need - view) / 2) / SQUARE) * SQUARE));
+    if (force || span !== need) {
+      span = need;
+      const density = Math.min(2, devicePixelRatio || 1);
+      canvas.width = width * density; canvas.height = span * density;
+      canvas.style.width = `${width}px`; canvas.style.height = `${span}px`;
+    }
+    canvas.style.top = `${top}px`;
+    const density = canvas.width / width;
+    brush.setTransform(density, 0, 0, density, 0, -top * density);
+    touch.fill(0, from, to); shade.fill(0, from, to); lit.set(want);
+    // Moving a canvas shows its old picture, so redraw before the next paint.
+    cancelAnimationFrame(frame);
+    draw(last = performance.now());
+  }
+  const onScroll = () => follow();
+
   function measure(x: number, span = 0) {
     mark.dataset.on = 'true';
     mark.style.transform = `translateX(${x}px)`;
@@ -186,23 +212,20 @@ function start(canvas: HTMLCanvasElement, mark: HTMLDivElement, onDay: Props['on
   mat.addEventListener('pointermove', onMove);
   mat.addEventListener('pointerleave', onLeave);
   still.addEventListener('change', onMotion);
+  scroller.addEventListener('scroll', onScroll, { passive: true });
+  const resized = new ResizeObserver(onScroll);
+  resized.observe(scroller);
 
   return {
     fit(nextWidth: number, nextHeight: number, compact: boolean) {
       if (!nextWidth || !nextHeight) return;
       width = nextWidth; height = nextHeight; dot = compact ? SQUARE / 2 : SQUARE;
-      const density = Math.min(2, devicePixelRatio || 1);
-      canvas.width = width * density; canvas.height = height * density;
-      canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
-      brush.setTransform(density, 0, 0, density, 0, 0);
       columns = Math.ceil((width - X) / dot); rows = Math.ceil((height - Y) / dot);
       const size = columns * rows;
       touch = new Float32Array(size); lit = new Float32Array(size); want = new Float32Array(size); shade = new Float32Array(size);
       noise = Float32Array.from({ length: size }, (_, i) => scatter(i + 1));
       display(true);
-      // Resizing a canvas clears it, so redraw before the next paint.
-      cancelAnimationFrame(frame);
-      draw(last = performance.now());
+      follow(true);
     },
     tune(next: Glow) { glow = next; waves = []; wake(); },
     show(next: ReadonlyMap<string, number>) { days = next; display(); },
@@ -228,6 +251,8 @@ function start(canvas: HTMLCanvasElement, mark: HTMLDivElement, onDay: Props['on
       mat.removeEventListener('pointermove', onMove);
       mat.removeEventListener('pointerleave', onLeave);
       still.removeEventListener('change', onMotion);
+      scroller.removeEventListener('scroll', onScroll);
+      resized.disconnect();
     },
   };
 }
