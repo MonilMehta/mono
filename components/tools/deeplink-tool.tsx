@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import { useMemo, useState } from 'react';
 import { QrCode } from 'lucide-react';
 import type { ToolProps } from '@/lib/paste-routing';
@@ -71,14 +72,14 @@ export default function DeeplinkTool({ openTool }: ToolProps) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <ToolCard className="p-6 space-y-5">
-        <div className="flex gap-2 flex-wrap">
+        <ChoiceGroup aria-label="Link type" className="flex gap-2 flex-wrap">
           {([
             { id: 'custom' as const, label: 'Custom scheme' },
             { id: 'expo-go' as const, label: 'Expo Go' },
             { id: 'universal' as const, label: 'Universal link' },
           ]).map((t) => (
             <button
-              key={t.id}
+              key={t.id} aria-pressed={linkType === t.id}
               onClick={() => setLinkType(t.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
                 linkType === t.id ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
@@ -87,7 +88,7 @@ export default function DeeplinkTool({ openTool }: ToolProps) {
               {t.label}
             </button>
           ))}
-        </div>
+        </ChoiceGroup>
 
         <Field label="Scheme" value={schemeInput} onChange={setScheme} placeholder="myapp" />
         {linkType === 'expo-go' && (

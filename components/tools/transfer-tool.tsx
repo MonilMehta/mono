@@ -1,5 +1,7 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
+import { SplitPanes } from '@/components/bubble';
 import { useRef, useState } from 'react';
 import { upload } from '@vercel/blob/client';
 import { Check, Download, FileUp, LoaderCircle, RotateCcw, Send, Type } from 'lucide-react';
@@ -135,7 +137,7 @@ export default function TransferTool() {
         <p className="mt-1 text-[16px] text-foreground/78">Send text or a file with a one-time code.</p>
       </div></header>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <SplitPanes className="grid gap-6 lg:grid-cols-2">
         <section className="surface-panel flex min-h-[430px] flex-col overflow-hidden rounded-[4px] bg-card">
           <div className="border-b border-border px-5 py-4">
             <h3 className="text-[15px] font-bold">Send</h3>
@@ -159,10 +161,10 @@ export default function TransferTool() {
             </div>
           ) : (
             <>
-              <div className="flex border-b border-border px-5">
+              <ChoiceGroup aria-label="Transfer type" className="flex border-b border-border px-5">
                 {(['text', 'file'] as const).map((kind) => (
                   <button
-                    key={kind}
+                    key={kind} aria-pressed={sendKind === kind}
                     type="button"
                     disabled={sending}
                     onClick={() => { setSendKind(kind); setSendError(''); }}
@@ -171,7 +173,7 @@ export default function TransferTool() {
                     {kind === 'text' ? <Type size={14} /> : <FileUp size={14} />}{kind}
                   </button>
                 ))}
-              </div>
+              </ChoiceGroup>
               <div className="flex flex-1 flex-col p-5">
                 {sendKind === 'text' ? (
                   <>
@@ -271,7 +273,7 @@ export default function TransferTool() {
             </button>
           </div>
         </section>
-      </div>
+      </SplitPanes>
 
       <p className="mt-4 text-center text-[11px] text-muted-foreground">Stored privately and encrypted in transit. Transfers are not end-to-end encrypted.</p>
     </div>

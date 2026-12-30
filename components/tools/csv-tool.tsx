@@ -1,5 +1,7 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
+import { SplitPanes } from '@/components/bubble';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useMemo, useState } from 'react';
@@ -45,7 +47,7 @@ export default function CsvTool({ initial }: ToolProps) {
 
   return (
     <div className="w-full space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <ChoiceGroup aria-label="CSV conversion" className="flex flex-wrap items-center gap-2">
         {(
           [
             ['csv-to-json', 'CSV → JSON'],
@@ -70,9 +72,9 @@ export default function CsvTool({ initial }: ToolProps) {
             <option value=";">Semicolon (;)</option>
           </select>
         )}
-      </div>
+      </ChoiceGroup>
 
-      <div className="grid md:grid-cols-2 gap-4">
+      <SplitPanes className="grid md:grid-cols-2 gap-4">
         <ToolCard minHeight="min-h-80">
           <ToolTextarea
             value={input}
@@ -123,7 +125,7 @@ export default function CsvTool({ initial }: ToolProps) {
             {result.ok && result.text && <CopyButton text={result.text} size={14} />}
           </ToolBar>
         </ToolCard>
-      </div>
+      </SplitPanes>
     </div>
   );
 }

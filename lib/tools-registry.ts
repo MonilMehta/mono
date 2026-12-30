@@ -27,7 +27,6 @@ import {
   Server,
   ArrowLeftRight,
   FileText,
-  FileJson,
 } from 'lucide-react';
 
 export type ToolId =
@@ -37,7 +36,6 @@ export type ToolId =
   | 'checksum'
   | 'clamp'
   | 'json'
-  | 'json-editor'
   | 'markdown'
   | 'base64'
   | 'url'
@@ -67,8 +65,7 @@ export interface ToolDef {
 }
 
 export const TOOLS: ToolDef[] = [
-  { id: 'json', label: 'JSON Formatter', description: 'Format, repair and explore JSON', category: 'data', icon: Braces, keywords: ['format', 'validate', 'tree', 'api'] },
-  { id: 'json-editor', label: 'JSON Editor', description: 'Edit, navigate and compare JSON documents', category: 'data', icon: FileJson, keywords: ['json', 'edit', 'write', 'format'] },
+  { id: 'json', label: 'JSON', description: 'Format, repair, edit and compare JSON', category: 'data', icon: Braces, keywords: ['json formatter', 'json editor', 'diff', 'format', 'validate', 'tree', 'api'] },
   { id: 'markdown', label: 'Markdown', description: 'Write and preview Markdown', category: 'data', icon: FileText, keywords: ['md', 'editor', 'viewer', 'notes', 'readme', 'write', 'preview'] },
   { id: 'diff', label: 'Diff', description: 'Compare two texts', category: 'data', icon: GitCompare, keywords: ['compare', 'changes'] },
   { id: 'csv', label: 'CSV', description: 'CSV ↔ JSON ↔ Markdown', category: 'data', icon: Table2, keywords: ['tsv', 'table', 'spreadsheet', 'markdown'] },
@@ -108,4 +105,13 @@ export const TOOL_GROUPS = TOOL_CATEGORIES.map(category => ({
 
 export function getTool(id: string): ToolDef | undefined {
   return TOOLS.find((t) => t.id === id);
+}
+
+export function migratePins(saved: unknown[]) {
+  // Both pins were on by default, so only a lone editor pin asks for Editor mode.
+  const editorPin = saved.includes('json-editor') && !saved.includes('json');
+  const ids = saved.map(id => id === 'json-editor' ? 'json' : id);
+  const pinned = [...new Set(ids.filter((id): id is ToolId =>
+    typeof id === 'string' && id !== 'library' && !!getTool(id)))];
+  return { pinned, editorPin };
 }

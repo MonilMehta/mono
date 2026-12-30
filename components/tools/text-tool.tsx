@@ -1,5 +1,6 @@
 'use client';
 
+import { SplitPanes } from '@/components/bubble';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { CaseSensitive } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
@@ -36,7 +37,7 @@ export default function TextTool({ initial }: ToolProps) {
         </label>)}
         <button className="ml-auto text-primary" onClick={() => setOptions(defaults)}>Reset options</button>
       </div>
-      <div className="grid gap-5 md:grid-cols-2">
+      <SplitPanes className="grid gap-5 md:grid-cols-2">
         <ToolCard minHeight="min-h-[min(48dvh,480px)]">
           <div className="flex min-h-14 items-center justify-between border-b px-5 text-sm font-medium">
             <label htmlFor="source-text">Source</label>
@@ -56,7 +57,7 @@ export default function TextTool({ initial }: ToolProps) {
             <EmptyState icon={CaseSensitive} title={text ? 'No lines left' : 'Your result will appear here'} description={text ? 'Reset the options to see the original text.' : 'Change case or clean up each line as you type.'} />}
           <ToolBar><span className="text-xs text-muted-foreground">{stats(output)}</span></ToolBar>
         </ToolCard>
-      </div>
+      </SplitPanes>
     </div>
   );
 }

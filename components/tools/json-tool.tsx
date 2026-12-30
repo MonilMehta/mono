@@ -1,21 +1,19 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Search, Undo2, X } from 'lucide-react';
 import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
 import { openSearchPanel } from '@codemirror/search';
 import JsonViewer, { type ExpandMode } from '@/components/json-viewer';
-import { useTheme } from '@/components/theme-provider';
-import type { ToolProps } from '@/lib/paste-routing';
 import {
   deleteAtPath, extractRootArrayFields, flattenJson, formatBytes, formatJsonSource, parseJson,
   queryJsonPath, removeJsonKey, renameJsonKey, sortJsonKeys, unflattenJson,
 } from '@/lib/json-utils';
 import { CopyButton } from '@/components/copy-button';
 import { JsonRecords, recordSets } from './json-records';
-import JsonCodeEditor from './json-code-editor';
-import { JsonHeader, jumpToError, PREVIEW_LIMIT } from './json-workspace';
+import { jumpToError, PREVIEW_LIMIT } from './json-workspace';
 import styles from './json-workspace.module.css';
 
 const MANUAL_VALIDATION_CHARS = 5_000_000;
@@ -33,16 +31,13 @@ function check(text: string) {
   return { ...result, stats: result.ok ? result : null };
 }
 
-export default function JsonTool({ initial }: ToolProps) {
-  const [text, setText] = useState(initial?.text ?? '');
-  const [filename, setFilename] = useState(initial?.name ?? 'data.json');
+export function useFormatter(text: string, setText: (value: string, name?: string) => void,
+  editor: { current: EditorView | null }, enabled: boolean, id: number, incoming: boolean) {
   const [checked, setChecked] = useState('');
   const [notice, setNotice] = useState('');
   const [view, setView] = useState<View>('JSON');
   const [dragging, setDragging] = useState(false);
   const [indent, setIndent] = useState(2);
-  const { isDark } = useTheme();
-  const editor = useRef<EditorView | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const result = useMemo(() => checked.trim() ? check(checked) : null, [checked]);
   const ready = checked === text && result?.ok;
@@ -74,7 +69,7 @@ export default function JsonTool({ initial }: ToolProps) {
         });
       });
     }
-  }, []);
+  }, [editor, setText]);
 
   const format = useCallback((source: string, spaces: number) => {
     clearTimeout(timer.current);
@@ -95,20 +90,25 @@ export default function JsonTool({ initial }: ToolProps) {
     const source = input.replace(/\r\n?/g, '\n');
     clearTimeout(timer.current);
     setView('JSON');
-    setFilename(name);
-    setText(source);
+    setText(source, name);
     setChecked('');
     setNotice('');
     if (source.length <= MANUAL_VALIDATION_CHARS) timer.current = setTimeout(() => format(source, indent), 85);
-  }, [format, indent]);
+  }, [format, indent, setText]);
 
-  const firstInput = useRef(initial);
   useEffect(() => {
-    if (firstInput.current?.text !== undefined) load(firstInput.current.text, firstInput.current.name);
+    setView('JSON');
+    setNotice('');
+    setDragging(false);
+    setChecked('');
+    if (enabled && text.length <= MANUAL_VALIDATION_CHARS) {
+      if (incoming) timer.current = setTimeout(() => format(text, indent), 85);
+      else setChecked(text);
+    }
     return () => clearTimeout(timer.current);
-    // Initial input is consumed once. Changing indentation should never reset the document.
+    // Only initialize on document or mode changes. Typing uses the debounce below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [id, enabled]);
 
   function change(source: string, pasted: boolean) {
     if (source === text) return;
@@ -134,6 +134,7 @@ export default function JsonTool({ initial }: ToolProps) {
   }
 
   useEffect(() => {
+    if (!enabled) return;
     function shortcuts(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || document.querySelector('[role=dialog]')) return;
       if (event.key === 'Enter') {
@@ -148,14 +149,13 @@ export default function JsonTool({ initial }: ToolProps) {
     }
     window.addEventListener('keydown', shortcuts, true);
     return () => window.removeEventListener('keydown', shortcuts, true);
-  }, [view, text, indent, format]);
+  }, [enabled, view, text, indent, format]);
 
-  return <>
-    <JsonHeader title="JSON Formatter" text={text} filename={filename} onOpen={load} />
-    <div className={styles.panel} data-dragging={dragging}
-      onDragOver={e => { e.preventDefault(); setDragging(true); }}
-      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
-      onDropCapture={async e => {
+  return { load, change, view, dragging,
+    drag: {
+      onDragOver(e: React.DragEvent) { e.preventDefault(); setDragging(true); },
+      onDragLeave(e: React.DragEvent) { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); },
+      async onDropCapture(e: React.DragEvent) {
         e.preventDefault();
         e.stopPropagation();
         setDragging(false);
@@ -164,8 +164,9 @@ export default function JsonTool({ initial }: ToolProps) {
           if (file) load(await file.text(), file.name);
           else if (e.dataTransfer.getData('text/plain')) load(e.dataTransfer.getData('text/plain'));
         } catch { setNotice('Could not read the file.'); }
-      }}>
-      <div className={styles.toolbar}>
+      },
+    },
+    toolbar: <div className={styles.toolbar}>
         <button onClick={undoChange} title="Undo" aria-label="Undo"><Undo2 size={15}/></button>
         <button onClick={() => editor.current && openSearchPanel(editor.current)} disabled={view !== 'JSON' || !!large} title="Find" aria-label="Find"><Search size={15}/></button>
         {view === 'JSON' && <>
@@ -185,16 +186,14 @@ export default function JsonTool({ initial }: ToolProps) {
           {!text ? <button onClick={() => load(SAMPLE_JSON)}>Try a sample</button> :
             <button aria-label="Clear JSON" title="Clear JSON" onClick={() => { load(''); editor.current?.focus(); }}><X size={16}/></button>}
         </div>
-      </div>
-      <div className={styles.stage}>
-        <div hidden={view !== 'JSON'} className={styles.code}>
-          <JsonCodeEditor editor={editor} isDark={isDark} value={text} onChange={change} hint="Paste JSON or drop a file to format it here…" />
-        </div>
+      </div>,
+    inspection: <>
         {view === 'Tree' && <Tree data={data} remove={path => applyData(deleteAtPath(data, path))}/>}
         {view === 'Table' && sets.length > 0 && <div className={styles.inspection}><JsonRecords sets={sets} /></div>}
         {view === 'Query' && <QueryPanel data={data} large={large} />}
         {view === 'Transform' && <TransformPanel data={data} apply={applyData} />}
-      </div>
+      </>,
+    footer: <>
       <div className={styles.status} role="status">
         {manual ? 'Over 5 million characters. Choose Validate to check this response.' :
           error ? <><span className={styles.error}>{notice} {error.message}</span>
@@ -208,13 +207,13 @@ export default function JsonTool({ initial }: ToolProps) {
                 {stats.keys} {stats.keys === 1 ? 'key' : 'keys'} · {text.includes('\n') ? text.split('\n').length + ' lines' : '1 line'}</span>}
           </>}
       </div>
-      {canInspect && <div className={styles.views} role="group" aria-label="JSON views">
+      {canInspect && <ChoiceGroup className={styles.views} aria-label="JSON views">
         {(['JSON', 'Tree', 'Table', 'Query', 'Transform'] as const).filter(v => (!large || v === 'JSON' || v === 'Query') && (v !== 'Table' || !!sets.length)).map(v =>
           <button key={v} onClick={() => setView(v)} aria-pressed={view === v}>{v}</button>)}
-      </div>}
+      </ChoiceGroup>}
       {dragging && <div className={styles.drop}>Drop JSON here</div>}
-    </div>
-  </>;
+    </>,
+  };
 }
 
 function Tree({ data, remove }: { data: unknown; remove: (path: string) => void }) {

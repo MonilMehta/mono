@@ -1,21 +1,21 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { getTool, type ToolId } from '@/lib/tools-registry';
+import { migratePins, type ToolId } from '@/lib/tools-registry';
 
 const KEY = 'mono-pinned-tools';
-export const DEFAULT_PINS: ToolId[] = ['json', 'json-editor', 'markdown', 'curl', 'image'];
+export const DEFAULT_PINS: ToolId[] = ['json', 'markdown', 'curl', 'image'];
 
 function readPins() {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (Array.isArray(saved)) return [...new Set(saved.filter((id): id is ToolId => id !== 'library' && !!getTool(id)))];
+    if (Array.isArray(saved)) return migratePins(saved);
   } catch { /* Fall back to defaults if preferences can't be read. */ }
-  return DEFAULT_PINS;
+  return { pinned: DEFAULT_PINS, editorPin: false };
 }
 
 export function usePinnedTools() {
-  const [pinned, setPinned] = useState(DEFAULT_PINS);
+  const [{ pinned, editorPin }, setPinned] = useState({ pinned: DEFAULT_PINS, editorPin: false });
 
   useEffect(() => {
     setPinned(readPins());
@@ -28,11 +28,11 @@ export function usePinnedTools() {
 
   function togglePin(id: ToolId) {
     const next = pinned.includes(id) ? pinned.filter(pin => pin !== id) : [...pinned, id];
-    setPinned(next);
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* Session only. */ }
+    setPinned({ pinned: next, editorPin: editorPin && id !== 'json' });
+    try { localStorage.setItem(KEY, JSON.stringify(next.map(pin => editorPin && pin === 'json' ? 'json-editor' : pin))); } catch { /* Session only. */ }
   }
 
-  return { pinned, togglePin };
+  return { pinned, togglePin, editorPin };
 }
 
 export type ToolPins = ReturnType<typeof usePinnedTools>;

@@ -64,7 +64,7 @@ export function CommandPalette({ pinned, open, onClose, onSelect, onToggleTheme,
     const workspace = results.filter(({ tool }) => tool.id === 'library' || tool.id === 'tasks' || tool.id === 'github');
     // A shortcut needs its own keyboard index as well as its normal category row.
     const shortcuts = pinned.flatMap(id => results.filter(r => r.tool.id === id).map(r => ({ ...r })));
-    const rest = results.filter(item => !workspace.includes(item));
+    const rest = results.filter(item => !workspace.includes(item) && !(item.tool.id === 'json' && pinned.includes('json')));
     return [
       { cat: { id: 'workspace', label: 'Workspace' }, tools: workspace },
       { cat: { id: 'pinned', label: 'Pinned' }, tools: shortcuts },

@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useEffect, useMemo, useState } from 'react';
@@ -32,10 +33,10 @@ export default function LogTool({ initial }: ToolProps) {
 
   return (
     <div className="w-full space-y-4">
-      <div className="flex w-fit gap-1 rounded-xl border border-border/40 bg-secondary/50 p-1">
+      <ChoiceGroup aria-label="Log view" className="flex w-fit gap-1 rounded-xl border border-border/40 bg-secondary/50 p-1">
         <ToolChip active={tab === 'logs'} onClick={() => setTab('logs')}>Logs</ToolChip>
         <ToolChip active={tab === 'stack'} onClick={() => setTab('stack')}>Stack Trace</ToolChip>
-      </div>
+      </ChoiceGroup>
       {tab === 'logs' ? <LogsPanel input={input} setInput={setInput} /> : <StackPanel input={input} setInput={setInput} />}
     </div>
   );
@@ -62,14 +63,14 @@ function LogsPanel({ input, setInput }: PanelProps) {
 
       {entries.length > 0 && (
         <>
-          <div className="flex flex-wrap items-center gap-2">
+          <ChoiceGroup aria-label="Log level" className="flex flex-wrap items-center gap-2">
             {LEVELS.map((level) => (
-              <button key={level} onClick={() => setFilter(level)} className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize ${filter === level ? 'bg-primary text-primary-foreground' : 'bg-secondary/50 text-muted-foreground'}`}>
+              <button key={level} aria-pressed={filter === level} onClick={() => setFilter(level)} className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize ${filter === level ? 'bg-primary text-primary-foreground' : 'bg-secondary/50 text-muted-foreground'}`}>
                 {level}{level !== 'all' && <span className="ml-1 opacity-70">{entries.filter((entry) => entry.level === level).length}</span>}
               </button>
             ))}
             <button onClick={() => setShowGroups((value) => !value)} className={`ml-auto px-3 py-1.5 rounded-xl text-xs font-semibold ${showGroups ? 'bg-primary text-primary-foreground' : 'bg-secondary/50 text-muted-foreground'}`}>Error groups ({groups.length})</button>
-          </div>
+          </ChoiceGroup>
 
           {showGroups && groups.length > 0 && (
             <ToolCard minHeight="min-h-0"><div className="p-5 space-y-2">{groups.map((group, index) => <div key={index} className="flex items-start justify-between gap-4 text-sm font-mono"><span className="text-destructive break-all">{group.message}</span><span className="text-xs text-muted-foreground shrink-0">×{group.count}</span></div>)}</div></ToolCard>

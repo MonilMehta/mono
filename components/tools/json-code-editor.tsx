@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import { EditorState, Compartment } from '@codemirror/state';
-import { EditorView, keymap, highlightActiveLine, highlightActiveLineGutter, lineNumbers, placeholder } from '@codemirror/view';
+import { Decoration, EditorView, keymap, highlightActiveLine, highlightActiveLineGutter, lineNumbers, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands';
 import { tags } from '@lezer/highlight';
 import { HighlightStyle, foldGutter, foldKeymap, syntaxHighlighting } from '@codemirror/language';
@@ -23,11 +23,14 @@ type Props = {
   isDark: boolean;
   editor: RefObject<EditorView | null>;
   hint?: string;
+  label?: string;
+  lines?: number[];
 };
 
-export default function JsonCodeEditor({ value, onChange, onCursor, isDark, editor, hint }: Props) {
+export default function JsonCodeEditor({ value, onChange, onCursor, isDark, editor, hint, lines, label }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const handlers = useRef({ onChange, onCursor });
+  const marks = useRef(new Compartment());
   const theme = useRef(new Compartment());
   handlers.current = { onChange, onCursor };
 
@@ -41,11 +44,12 @@ export default function JsonCodeEditor({ value, onChange, onCursor, isDark, edit
           search({ top: true }), highlightActiveLine(), highlightActiveLineGutter(), lineNumbers(), foldGutter(), history(), json(), syntaxHighlighting(jsonColors),
           keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
           placeholder(hint ?? 'Paste JSON here, or open a file…'),
-          EditorView.contentAttributes.of({ 'aria-label': 'Source JSON', spellcheck: 'false' }),
+          EditorView.contentAttributes.of({ 'aria-label': label ?? 'Source JSON', spellcheck: 'false' }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) handlers.current.onChange(update.state.doc.toString(), update.transactions.some(t => t.isUserEvent('input.paste')));
             if (update.selectionSet || update.docChanged) handlers.current.onCursor?.(update.state.selection.main.head);
           }),
+          marks.current.of([]),
           theme.current.of(EditorView.theme({}, { dark: isDark })),
           EditorView.theme({
             '&': { height: '100%', fontSize: '14px', backgroundColor: 'transparent' },
@@ -95,6 +99,14 @@ export default function JsonCodeEditor({ value, onChange, onCursor, isDark, edit
   useEffect(() => {
     editor.current?.dispatch({ effects: theme.current.reconfigure(EditorView.theme({}, { dark: isDark })) });
   }, [isDark]);
+
+  useEffect(() => {
+    const cm = editor.current;
+    if (!cm) return;
+    const tint = Decoration.line({ class: 'cm-changed' });
+    const ranges = (lines ?? []).filter(n => n <= cm.state.doc.lines).map(n => tint.range(cm.state.doc.line(n).from));
+    cm.dispatch({ effects: marks.current.reconfigure(EditorView.decorations.of(Decoration.set(ranges))) });
+  }, [editor, lines]);
 
   return <div ref={container} className="h-full w-full" />;
 }

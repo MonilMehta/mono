@@ -1,8 +1,10 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
+import { SplitPanes, PaneTransitions } from '@/components/bubble';
 import type { ToolProps } from '@/lib/paste-routing';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Code2, LoaderCircle, Play, Square, Terminal } from 'lucide-react';
 import { CodeHighlight } from '@/components/code-highlight';
 import { CopyButton } from '@/components/copy-button';
@@ -55,7 +57,9 @@ function convertCurl(parsed: ParsedCurl, target: Target) {
 
 export default function CurlTool({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
-  const [mode, setMode] = useState<Mode>('convert');
+  const navigated = useContext(PaneTransitions);
+  const [selected, setMode] = useState<Mode>();
+  const mode = selected ?? 'convert';
   const [target, setTarget] = useState<Target>('fetch');
   const [sending, setSending] = useState(false);
   const [clientError, setClientError] = useState('');
@@ -148,20 +152,21 @@ export default function CurlTool({ initial }: ToolProps) {
           <h1 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">cURL</h1>
           <p className="mt-1 text-[16px] text-foreground/78">Convert commands or run API requests directly in your browser.</p>
         </div>
-        <div className="flex gap-1 rounded-[4px] border border-border bg-card p-1">
+        <ChoiceGroup aria-label="cURL mode" className="flex gap-1 rounded-[4px] border border-border bg-card p-1">
           <ToolChip active={mode === 'convert'} onClick={() => setMode('convert')} className="flex items-center gap-2">
             <Code2 size={14} /> Convert
           </ToolChip>
           <ToolChip active={mode === 'client'} onClick={() => setMode('client')} className="flex items-center gap-2">
             <Activity size={14} /> API Client
           </ToolChip>
-        </div>
+        </ChoiceGroup>
       </header>
 
-      {mode === 'convert' ? (
+      <PaneTransitions value={navigated || !!selected}>
+        {mode === 'convert' ? (
         <Converter input={input} onInput={updateInput} target={target} onTarget={setTarget} text={conversion.text} error={conversion.error} />
       ) : (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <SplitPanes className="grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
           <ToolCard minHeight="min-h-[560px]">
             <div className="border-b border-border px-5 py-4">
               <h3 className="text-[15px] font-bold">Request</h3>
@@ -197,8 +202,9 @@ export default function CurlTool({ initial }: ToolProps) {
           </ToolCard>
 
           <ResponseCard sending={sending} error={clientError} response={clientResponse} view={responseView} onView={setResponseView} />
-        </div>
-      )}
+        </SplitPanes>
+        )}
+      </PaneTransitions>
     </div>
   );
 }
@@ -213,10 +219,10 @@ function Converter({ input, onInput, target, onTarget, text, error }: {
 }) {
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1.5">
+      <ChoiceGroup aria-label="Conversion target" className="flex flex-wrap gap-1.5">
         {TARGETS.map((item) => <ToolChip key={item.id} active={target === item.id} onClick={() => onTarget(item.id)}>{item.label}</ToolChip>)}
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
+      </ChoiceGroup>
+      <SplitPanes className="grid gap-4 md:grid-cols-2">
         <ToolCard minHeight="min-h-80">
           <ToolTextarea
             value={input}
@@ -241,7 +247,7 @@ function Converter({ input, onInput, target, onTarget, text, error }: {
             <EmptyState icon={Terminal} title="Code will land here" description="Paste a cURL command to generate fetch, Axios, Python, and more." />
           )}
         </ToolCard>
-      </div>
+      </SplitPanes>
     </div>
   );
 }
@@ -276,10 +282,10 @@ function ResponseCard({ sending, error, response, view, onView }: {
         </div>
         {response && (
           <div className="flex items-center gap-2">
-            <div className="flex gap-1">
+            <ChoiceGroup aria-label="Response view" className="flex gap-1">
               <ToolChip active={view === 'body'} onClick={() => onView('body')}>Body</ToolChip>
               <ToolChip active={view === 'headers'} onClick={() => onView('headers')}>Headers</ToolChip>
-            </div>
+            </ChoiceGroup>
             {copyText && <CopyButton key={view} text={copyText} label="Copy" size={14} className="inline-flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-[12px] font-semibold hover:bg-secondary" title={`Copy response ${view}`} />}
           </div>
         )}

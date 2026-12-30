@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import {
@@ -36,7 +37,8 @@ import {
 } from 'lucide-react';
 import { CodeHighlight } from '@/components/code-highlight';
 import { CopyButton } from '@/components/copy-button';
-import { ToolCard, ToolChip } from '@/components/tool-card';
+import { useBubble } from '../bubble';
+import { ToolChip } from '@/components/tool-card';
 import { debounce } from '@/lib/debounce';
 import styles from './markdown-tool.module.css';
 
@@ -106,6 +108,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
   const [draft, setDraft] = useState<Draft>(() => initial?.text !== undefined ? { name: initial.name ?? 'pasted.md', text: initial.text } : WELCOME);
   const [preview, setPreview] = useState(draft.text);
   const [view, setView] = useState<View>('split');
+  const windowRef = useBubble(view === 'split');
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [activeHeading, setActiveHeading] = useState('');
@@ -309,7 +312,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
           {error}
         </p>
       )}
-      <ToolCard minHeight="min-h-0">
+      <div>
         <div className={styles.documentBar}>
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <FileText size={17} className="shrink-0 text-muted-foreground" />
@@ -320,7 +323,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
               className={styles.filename}
             />
           </div>
-          <div className="flex items-center gap-1.5" aria-label="Document view">
+          <ChoiceGroup className="flex items-center gap-1.5" aria-label="Document view">
             {VIEWS.map(({ id, label, icon: Icon }) => (
               <ToolChip
                 key={id}
@@ -335,7 +338,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
                 <span>{label}</span>
               </ToolChip>
             ))}
-          </div>
+          </ChoiceGroup>
           <div className="flex items-center gap-1">
             <CopyButton text={draft.text} title="Copy Markdown" size={15} />
             <button
@@ -350,9 +353,9 @@ export default function MarkdownTool({ initial }: ToolProps) {
             </button>
           </div>
         </div>
-        <div className={styles.workspace} data-view={view}>
+        <div ref={windowRef} className={styles.workspace} data-view={view}>
           <section
-            className={styles.editorPane}
+            className={`surface-panel overflow-hidden ${styles.editorPane}`}
             aria-label="Markdown editor"
             hidden={view === 'read'}
           >
@@ -404,7 +407,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
             </div>
           </section>
           <section
-            className={styles.previewPane}
+            className={`surface-panel overflow-hidden ${styles.previewPane}`}
             aria-label="Rendered Markdown"
             hidden={view === 'write'}
           >
@@ -484,7 +487,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
             {Math.max(1, Math.ceil(words / 200))} min read
           </span>
         </div>
-      </ToolCard>
+      </div>
       <p className="text-center text-[11px] text-muted-foreground">
         Your words stay in your browser. A little space, just for you.
       </p>

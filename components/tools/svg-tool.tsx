@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useMemo, useRef, useState } from 'react';
@@ -211,7 +212,7 @@ export default function SvgTool({ initial }: ToolProps) {
             className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
           >
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-              <div className="flex items-center gap-1 bg-secondary/40 p-1.5 rounded-2xl max-w-full w-fit overflow-x-auto no-scrollbar shrink-0 border border-border/30">
+              <ChoiceGroup aria-label="SVG output" className="flex items-center gap-1 bg-secondary/40 p-1.5 rounded-2xl max-w-full w-fit overflow-x-auto no-scrollbar shrink-0 border border-border/30">
                 {(['minify', 'jsx', 'rn', 'uri'] as const).map((t) => {
                   const icons = {
                     minify: <MonitorPlay size={14} className="mr-2" />,
@@ -227,7 +228,7 @@ export default function SvgTool({ initial }: ToolProps) {
                   };
                   return (
                     <button
-                      key={t}
+                      key={t} aria-pressed={tab === t}
                       onClick={() => setTab(t)}
                       className={`flex items-center px-5 py-2.5 text-sm font-semibold rounded-xl capitalize whitespace-nowrap transition-all ${
                         tab === t
@@ -239,7 +240,7 @@ export default function SvgTool({ initial }: ToolProps) {
                     </button>
                   );
                 })}
-              </div>
+              </ChoiceGroup>
               
               <div className="flex items-center gap-1 shrink-0 bg-secondary/40 p-1.5 rounded-2xl border border-border/30">
                 {activeOutputText && <CopyButton key={tab} text={activeOutputText} size={14}

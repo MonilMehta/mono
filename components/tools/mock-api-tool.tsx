@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Link, LoaderCircle, Send } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
@@ -169,10 +170,10 @@ export default function MockApiTool() {
         )}
 
         <div className="overflow-x-auto border-b border-border px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5">
-          <div className="flex min-w-max gap-8">
+          <ChoiceGroup aria-label="HTTP method" className="flex min-w-max gap-8">
             {MOCK_METHODS.map((item) => (
               <button
-                key={item}
+                key={item} aria-pressed={method === item}
                 type="button"
                 onClick={() => chooseMethod(item)}
                 className={`flex items-center gap-2 border-b-[3px] py-4 text-[13px] font-semibold transition-colors ${
@@ -185,7 +186,7 @@ export default function MockApiTool() {
                 <span className="font-mono text-[11px] text-muted-foreground">{statuses[item]}</span>
               </button>
             ))}
-          </div>
+          </ChoiceGroup>
         </div>
 
         <div className="p-4 sm:p-5">

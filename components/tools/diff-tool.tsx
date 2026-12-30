@@ -1,5 +1,6 @@
 'use client';
 
+import { SplitPanes } from '@/components/bubble';
 import { useMemo, useState, useRef, useEffect } from 'react';
 import { ChevronUp, ChevronDown, CheckSquare, Square } from 'lucide-react';
 import { diffLines, diffWordsWithSpace } from 'diff';
@@ -135,7 +136,7 @@ export default function DiffTool() {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <SplitPanes className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <ToolCard minHeight="min-h-[400px] lg:min-h-[500px]">
           <div className="flex items-center justify-between gap-4 border-b border-border/50 bg-card px-6 py-5">
             <div>
@@ -154,7 +155,7 @@ export default function DiffTool() {
           </div>
           <ToolTextarea value={right} onChange={setRight} placeholder="Paste updated content here..." />
         </ToolCard>
-      </div>
+      </SplitPanes>
 
       {(left || right) && (pending ? <p role="status" className="min-h-64 text-sm text-muted-foreground">Comparing…</p> :
         <ToolCard>

@@ -26,13 +26,13 @@ export function jumpToError(view: EditorView, error: ParseError) {
 }
 
 type Props = {
-  title: string;
+  children: React.ReactNode;
   text: string;
   filename: string;
   onOpen: (text: string, name: string) => void;
 };
 
-export function JsonHeader({ title, text, filename, onOpen }: Props) {
+export function JsonHeader({ children, text, filename, onOpen }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
 
@@ -46,7 +46,8 @@ export function JsonHeader({ title, text, filename, onOpen }: Props) {
 
   return <>
     <header className={styles.header}>
-      <h1>{title}</h1>
+      <h1>JSON</h1>
+      {children}
       <input hidden ref={fileRef} type="file" accept=".json,.txt,.log,application/json,text/plain" onChange={async event => {
         const file = event.target.files?.[0];
         event.target.value = '';

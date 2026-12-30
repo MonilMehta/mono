@@ -1,5 +1,6 @@
 'use client';
 
+import { PaneTransitions } from './bubble';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, type ComponentType } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -20,8 +21,7 @@ const ToolLibrary = dynamic(() => import('@/components/tool-library'));
 const TOOL_COMPONENTS: Record<Exclude<ToolId, 'library'>, ComponentType<ToolProps>> = {
   qr: dynamic(() => import('@/components/tools/qr-tool')),
   text: dynamic(() => import('@/components/tools/text-tool')),
-  json: dynamic(() => import('@/components/tools/json-tool')),
-  'json-editor': dynamic(() => import('@/components/tools/json-editor-tool')),
+  json: dynamic(() => import('@/components/tools/json-editor-tool')),
   markdown: dynamic(() => import('@/components/tools/markdown-tool')),
   base64: dynamic(() => import('@/components/tools/base64-tool')),
   url: dynamic(() => import('@/components/tools/url-tool')),
@@ -45,7 +45,7 @@ const TOOL_COMPONENTS: Record<Exclude<ToolId, 'library'>, ComponentType<ToolProp
 };
 
 const NAV_TOOL_IDS = [...new Set<ToolId>(['library', ...DEFAULT_PINS, ...TOOL_GROUPS.flatMap(group => group.tools.map(tool => tool.id))])];
-const JsonEditor = memo(TOOL_COMPONENTS['json-editor']);
+const JsonEditor = memo(TOOL_COMPONENTS.json);
 const TAB_USAGE_KEY = 'mono-tab-usage';
 const TAB_USAGE_THRESHOLD = 5;
 
@@ -60,7 +60,7 @@ function AppShellInner() {
   const requestedTool = useDeferredValue(searchParams.get('tool'));
   const isInbox = requestedTool === 'github';
   const isHome = requestedTool === null || requestedTool === 'tasks' || isInbox;
-  const activeTool = requestedTool === 'toolbox' || requestedTool === 'paste' ? 'library' : requestedTool === 'mocker' ? 'typegen' : requestedTool === 'jwt' || requestedTool === 'uuid' ? 'base64' : requestedTool === 'stack' ? 'log' : requestedTool || 'json';
+  const activeTool = requestedTool === 'json-editor' ? 'json' : requestedTool === 'toolbox' || requestedTool === 'paste' ? 'library' : requestedTool === 'mocker' ? 'typegen' : requestedTool === 'jwt' || requestedTool === 'uuid' ? 'base64' : requestedTool === 'stack' ? 'log' : requestedTool || 'json';
   const { isDark, toggleTheme } = useTheme();
   const pins = usePinnedTools();
   const inbox = useGitHubInbox();
@@ -72,8 +72,23 @@ function AppShellInner() {
   const isPinned = pins.pinned.includes(current.id);
   const currentGroup = TOOL_GROUPS.find(group => group.id === current.category);
   const activeToolRef = useRef<ToolId | null>(isHome ? null : current.id);
+  const [navigated, setNavigated] = useState(false);
   const startupChecked = useRef(false);
   const lastCountedTab = useRef<string | null>(null);
+
+  useEffect(() => {
+    function legacyHash() {
+      if (/^#\/?json-editor$/.test(location.hash)) router.replace('/?tool=json-editor');
+    }
+    const onHistory = () => setNavigated(true);
+    window.addEventListener('popstate', onHistory);
+    legacyHash();
+    window.addEventListener('hashchange', legacyHash);
+    return () => {
+      window.removeEventListener('popstate', onHistory);
+      window.removeEventListener('hashchange', legacyHash);
+    };
+  }, [router]);
 
   useEffect(() => {
     try {
@@ -90,7 +105,7 @@ function AppShellInner() {
       }
       if (!startupChecked.current) {
         startupChecked.current = true;
-        if (requestedTool === null) {
+        if (requestedTool === null && !location.hash) {
           const favorite = Object.keys(counts).reduce((best, id) => counts[id] > counts[best] ? id : best, 'home');
           if (favorite !== 'home' && counts[favorite] > TAB_USAGE_THRESHOLD) {
             // Skip counting the home screen while startup navigation completes.
@@ -127,11 +142,12 @@ function AppShellInner() {
   const setTool = useCallback(
     (id: ToolId | 'tasks' | 'github') => {
       activeToolRef.current = id === 'github' || id === 'tasks' ? null : id;
-      window.history.pushState(null, '', `/?tool=${id === 'library' ? 'toolbox' : id}`);
+      setNavigated(true);
+      window.history.pushState(null, '', `/?tool=${id === 'library' ? 'toolbox' : id === 'json' && pins.editorPin ? 'json-editor' : id}`);
       window.scrollTo(0, 0);
       setSidebarOpen(false);
     },
-    []
+    [pins.editorPin]
   );
 
   const [handoff, setHandoff] = useState<{ tool: ToolId; input: ToolInput }>();
@@ -143,7 +159,7 @@ function AppShellInner() {
     setHandoff(previous => previous && previous.tool === current.id && !isHome ? previous : undefined);
   }, [current.id, isHome]);
   const ToolComponent = current.id === 'library' ? null : TOOL_COMPONENTS[current.id];
-  const editingJson = !isHome && current.id === 'json-editor';
+  const editingJson = !isHome && current.id === 'json';
   const [editorVisited, setEditorVisited] = useState(false);
   useEffect(() => { if (editingJson) setEditorVisited(true); }, [editingJson]);
 
@@ -241,7 +257,7 @@ function AppShellInner() {
               </div>
             </nav>
           )}
-          {!isHome && !['library', 'image', 'json', 'json-editor', 'markdown', 'curl', 'mock-api', 'transfer'].includes(current.id) && (
+          {!isHome && !['library', 'image', 'json', 'markdown', 'curl', 'mock-api', 'transfer'].includes(current.id) && (
             <header className="workspace-masthead"><div>
               <h1>{current.label}</h1>
               <p>{current.description}</p>
@@ -252,14 +268,16 @@ function AppShellInner() {
           <Suspense fallback={<div role="status" className="p-6 text-sm text-muted-foreground">Loading {current.label}…</div>}>
             {/* Keep open documents and undo history across tool switches. */}
             {(editingJson || editorVisited) && <div hidden={!editingJson}>
-              <JsonEditor initial={editingJson && handoff?.tool === 'json-editor' ? handoff.input : undefined} openTool={openWithInput} />
+              <JsonEditor initial={editingJson && handoff?.tool === 'json' ? handoff.input : undefined} openTool={openWithInput} />
             </div>}
             {isHome ? (
               <div className="home-page"><HomeDashboard inbox={inbox} isInbox={isInbox} navigate={setTool} openTool={openWithInput} /></div>
             ) : editingJson ? null : (
               <div>
                 {current.id === 'library' ? <ToolLibrary onSelect={setTool} openTool={openWithInput} {...pins} /> : ToolComponent && (
-                  <ToolComponent initial={handoff?.tool === current.id ? handoff.input : undefined} openTool={openWithInput} />
+                  <PaneTransitions value={navigated}>
+                    <ToolComponent initial={handoff?.tool === current.id ? handoff.input : undefined} openTool={openWithInput} />
+                  </PaneTransitions>
                 )}
               </div>
             )}

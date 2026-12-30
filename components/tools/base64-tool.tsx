@@ -1,5 +1,7 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
+import { SplitPanes } from '@/components/bubble';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { Activity, useEffect, useMemo, useState } from 'react';
@@ -29,13 +31,13 @@ export default function Base64Tool({ initial }: ToolProps) {
 
   return (
     <div className="w-full space-y-4">
-      <div className="flex w-fit flex-wrap gap-1 rounded-xl border border-border/40 bg-secondary/50 p-1">
+      <ChoiceGroup aria-label="Encoding tool" className="flex w-fit flex-wrap gap-1 rounded-xl border border-border/40 bg-secondary/50 p-1">
         {TABS.map((item) => (
           <ToolChip key={item.id} active={tab === item.id} onClick={() => setTab(item.id)}>
             {item.label}
           </ToolChip>
         ))}
-      </div>
+      </ChoiceGroup>
       <Activity mode={tab === 'base64' ? 'visible' : 'hidden'}><Base64Panel initial={jwtInput ? undefined : initial} /></Activity>
       <Activity mode={tab === 'jwt' ? 'visible' : 'hidden'}><JwtPanel initial={jwtInput ? initial : undefined} /></Activity>
       <Activity mode={tab === 'uuid' ? 'visible' : 'hidden'}><UuidPanel /></Activity>
@@ -59,9 +61,9 @@ function Base64Panel({ initial }: ToolProps) {
   }, [input, mode, urlSafe]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <ToolCard minHeight="min-h-[400px]">
-        <div className="flex gap-1.5 px-4 pt-4 pb-0">
+        <ChoiceGroup aria-label="Base64 mode" className="flex gap-1.5 px-4 pt-4 pb-0">
           {(['decode', 'encode'] as const).map((item) => (
             <ToolChip key={item} active={mode === item} onClick={() => setMode(item)} className="capitalize">
               {item}
@@ -71,7 +73,7 @@ function Base64Panel({ initial }: ToolProps) {
             <input type="checkbox" checked={urlSafe} onChange={(event) => setUrlSafe(event.target.checked)} className="rounded" />
             URL-safe
           </label>
-        </div>
+        </ChoiceGroup>
         <ToolTextarea value={input} onChange={setInput} placeholder={mode === 'decode' ? 'Paste Base64 string...' : 'Text to encode...'} />
         <ToolBar>
           <span className={`text-xs ${error ? 'text-destructive' : 'text-muted-foreground'}`}>{error || `${input.length} chars`}</span>
@@ -89,7 +91,7 @@ function Base64Panel({ initial }: ToolProps) {
           <EmptyState icon={Binary} title="No output yet" description={mode === 'decode' ? 'Paste Base64 on the left to decode it.' : 'Type text on the left to encode it.'} />
         )}
       </ToolCard>
-    </div>
+    </SplitPanes>
   );
 }
 

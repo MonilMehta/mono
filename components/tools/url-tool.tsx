@@ -1,5 +1,7 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
+import { SplitPanes } from '@/components/bubble';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useMemo, useState } from 'react';
@@ -36,15 +38,15 @@ export default function UrlTool({ initial, openTool }: ToolProps) {
   }, [input, mode]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <ToolCard minHeight="min-h-[400px]">
-        <div className="flex gap-1.5 px-4 pt-4 pb-0 flex-wrap">
+        <ChoiceGroup aria-label="URL mode" className="flex gap-1.5 px-4 pt-4 pb-0 flex-wrap">
           {(['decode', 'encode', 'parse'] as const).map((m) => (
             <ToolChip key={m} active={mode === m} onClick={() => setMode(m)} className="capitalize">
               {m}
             </ToolChip>
           ))}
-        </div>
+        </ChoiceGroup>
         <ToolTextarea
           value={input}
           onChange={setInput}
@@ -107,7 +109,7 @@ export default function UrlTool({ initial, openTool }: ToolProps) {
           />
         )}
       </ToolCard>
-    </div>
+    </SplitPanes>
   );
 }
 

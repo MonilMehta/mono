@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Lock, Unlock } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
@@ -156,10 +157,10 @@ function ImageEditor({ source: { image, file } }: { source: Source }) {
         </figcaption>
       </figure>
       <div className={styles.settings}>
-        <div className={styles.filters} role="group" aria-label="Image tools">
+        <ChoiceGroup className={styles.filters} aria-label="Image tools">
           <button aria-pressed={tab === 'export'} onClick={() => setTab('export')}>Export</button>
           <button aria-pressed={tab === 'palette'} onClick={() => setTab('palette')}>Color palette</button>
-        </div>
+        </ChoiceGroup>
         {tab === 'palette' ? <Palette image={image} /> : <>
           <fieldset disabled={busy} className={styles.editor}>
             <label>Output format<select value={format} onChange={event => { setFormat(event.target.value as ImageFormat); resetResult(); }}>
@@ -187,11 +188,11 @@ function ImageEditor({ source: { image, file } }: { source: Source }) {
                   value={size.height} onChange={event => resize(event.target.value, 'height')} /></label>
               </div>
               {sizeError && <p role="alert" className={styles.error}>{sizeError}</p>}
-              {showFit && <div className={styles.fit} role="group" aria-label="Image fit">
+              {showFit && <ChoiceGroup className={styles.fit} aria-label="Image fit">
                 {fitOptions.map(([mode, label, title]) =>
                   <button key={mode} aria-pressed={fit === mode} title={title}
                     onClick={() => { if (fit !== mode) { setFit(mode); resetResult(); } }}>{label}</button>)}
-              </div>}
+              </ChoiceGroup>}
             </>}
             {['jpg', 'webp'].includes(format) && <label>Quality · {quality}%<input type="range" min={10} max={100} value={quality} onChange={event => { setQuality(Number(event.target.value)); resetResult(); }} /></label>}
             {!result && <button className={styles.primary} disabled={busy || !!sizeError} onClick={convert}>{busy ? 'Converting…' : `Convert to ${imageFormats[format]}`}</button>}

@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import { animate, AnimatePresence, motion, type PanInfo, useMotionTemplate, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { Archive, ArrowUp, Braces, LayoutGrid, List, CheckCircle2, Circle, ExternalLink, FileText, GitPullRequest, ImagePlus, Link2, PenTool, RotateCcw, Search, Terminal, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -731,10 +732,10 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     <section className="task-workspace">
       <header className="task-header">
         <h1>My tasks</h1>
-        <div role="group" aria-label="Task view" className="task-views">
+        <ChoiceGroup aria-label="Task view" className="task-views">
           <button aria-label="Board" title="Board" aria-pressed={!showList} onClick={() => changeView('board')}><LayoutGrid size={15} /><span>Board</span></button>
           <button aria-label="List" title="List" aria-pressed={showList} onClick={() => changeView('list')}><List size={17} /><span>List</span></button>
-        </div>
+        </ChoiceGroup>
         <label className="task-search">
           <Search size={15} />
           <input type="search" aria-label="Search tasks" placeholder="Search tasks…" value={cardQuery} onChange={event => setCardQuery(event.target.value)} />

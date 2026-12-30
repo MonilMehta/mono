@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Clock, ExternalLink, GitPullRequest, Pin, Settings2, LayoutGrid, RefreshCw } from 'lucide-react';
 import { defaults, loadInbox, mergeMatches, sources, type Filters, type Match, type Section, type Source } from '@/lib/github-inbox';
@@ -183,10 +184,10 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
     {error && <p role="alert">{error}</p>}
     {sections.map(section => section.error && <p role="alert" key={section.source}>{label(section.source)} · {section.error}</p>)}
     <div className={styles.row}>
-      <div className={styles.modes} role="group" aria-label="Inbox view">
+      <ChoiceGroup className={styles.modes} aria-label="Inbox view">
         <button aria-pressed={!all} onClick={() => { showAll(false); select([]); }}>Inbox</button>
         <button aria-pressed={all} title="Include pinned and hidden items" onClick={() => { showAll(true); select([]); }}>All matches</button>
-      </div>
+      </ChoiceGroup>
       <select value={source} aria-label="GitHub source" onChange={e => { select([]); setSource(e.target.value as Source | ''); }}>
         <option value="">All sources</option>{filters.sources.map(s => <option key={s} value={s}>{label(s)}</option>)}
       </select>

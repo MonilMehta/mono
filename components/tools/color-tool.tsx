@@ -1,5 +1,6 @@
 'use client';
 
+import { SplitPanes } from '@/components/bubble';
 import { useMemo, useState } from 'react';
 import { Pipette, Shuffle } from 'lucide-react';
 import { ToolCard } from '@/components/tool-card';
@@ -67,7 +68,7 @@ export default function ColorTool({ initial }: ToolProps) {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <ToolCard className="space-y-5 p-4 sm:p-6">
         <div
           className="relative h-48 w-full overflow-hidden rounded-2xl border border-black/10 transition-colors"
@@ -185,7 +186,7 @@ export default function ColorTool({ initial }: ToolProps) {
           HSL: {hsl.h}° {hsl.s}% {hsl.l}%
         </p>
       </ToolCard>
-    </div>
+    </SplitPanes>
   );
 }
 

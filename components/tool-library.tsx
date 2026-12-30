@@ -1,5 +1,6 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ChevronDown, Pin, Search } from 'lucide-react';
@@ -33,11 +34,11 @@ export default function ToolLibrary({ openTool, onSelect, pinned, togglePin }: P
     <div className={styles.workspace}>
       <PasteIntake openTool={openTool} />
       <div className={styles.catalogControls}>
-        <div className={styles.filters} role="group" aria-label="Tool categories">
+        <ChoiceGroup className={styles.filters} aria-label="Tool categories">
           {categories.map(item => (
             <button key={item.id} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>{item.label}{item.id === 'all' && <span className='ml-1.5 opacity-70'>{collection.length}</span>}</button>
           ))}
-        </div>
+        </ChoiceGroup>
         <label className={styles.category}>
           <select aria-label="Tool category" value={category} onChange={event => setCategory(event.target.value)}>
             {categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}

@@ -1,5 +1,7 @@
 'use client';
 
+import { ChoiceGroup } from '@/components/choice-group';
+import { SplitPanes } from '@/components/bubble';
 import { useMemo, useState } from 'react';
 import { Boxes } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar, EmptyState, ToolChip } from '@/components/tool-card';
@@ -64,13 +66,13 @@ export default function TypegenTool() {
   return (
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap gap-1 bg-secondary/50 p-1 rounded-xl border border-border/40">
+        <ChoiceGroup aria-label="Output type" className="flex flex-wrap gap-1 bg-secondary/50 p-1 rounded-xl border border-border/40">
           {OUTPUTS.map((output) => (
             <ToolChip key={output.id} active={kind === output.id} onClick={() => setKind(output.id)}>
               {output.label}
             </ToolChip>
           ))}
-        </div>
+        </ChoiceGroup>
         {kind !== 'mock' && <input
           value={rootName}
           onChange={(event) => setRootName(event.target.value)}
@@ -96,7 +98,7 @@ export default function TypegenTool() {
         )}
       </div>
 
-      <div className="grid md:grid-cols-2 gap-4">
+      <SplitPanes className="grid md:grid-cols-2 gap-4">
         <ToolCard minHeight="min-h-80">
           <ToolTextarea
             value={input}
@@ -134,7 +136,7 @@ export default function TypegenTool() {
             {result.text && <CopyButton text={result.text} size={14} />}
           </ToolBar>
         </ToolCard>
-      </div>
+      </SplitPanes>
     </div>
   );
 }

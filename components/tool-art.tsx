@@ -34,12 +34,6 @@ const art: Record<Exclude<ToolId, 'library'>, [keyof typeof inks, ReactNode]> = 
     <path stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" d="M60 28h33m-21 11h41m-41 11h27m-39 11h28"/>
     <path stroke={paper} strokeWidth="4.5" strokeLinecap="round" d="M102 28h10m-4 22h8M97 61h10"/>
   </>],
-  'json-editor': ['butter', <>
-    <rect x="33" y="14" width="110" height="60" rx="5" fill={paper} fillOpacity=".37" stroke="currentColor"/>
-    <path d="M34 29h108m-64 0v-15m28 0v15" fill="none" stroke="currentColor" strokeOpacity=".55"/>
-    <path d="M43 22h23" stroke="currentColor" strokeWidth="2"/>
-    <text x="80" y="57" fontSize="18">{'"id": 1'}</text><path d="M122 40v22" stroke="#af5535" strokeWidth="2"/>
-  </>],
   markdown: ['sea', <>
     <text x="49" y="53" fontSize="26"># H1</text><g transform="translate(4)">{arrow}</g>
     <text x="132" y="59" fontSize="44" fontFamily="var(--font-playfair),serif" fontWeight="600">H</text>

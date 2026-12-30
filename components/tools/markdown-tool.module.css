@@ -26,8 +26,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 16px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border);
+  padding: 0 0 16px 4px;
 }
 .filename {
   min-width: 0;
@@ -60,6 +59,7 @@
 }
 .workspace {
   display: grid;
+  gap: 16px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 .workspace[data-view='write'],
@@ -76,9 +76,6 @@
 .editorPane[hidden],
 .previewPane[hidden] {
   display: none;
-}
-.workspace[data-view='split'] .editorPane {
-  border-right: 1px solid var(--border);
 }
 .paneBar {
   display: flex;
@@ -327,8 +324,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 11px 20px;
-  border-top: 1px solid var(--border);
+  padding: 11px 4px;
   font-size: 10px;
   color: var(--muted-foreground);
 }
@@ -375,7 +371,7 @@
 
 @container (max-width: 680px) {
   .documentBar {
-    padding: 12px;
+    padding: 0 0 12px;
     gap: 12px;
   }
   .documentBar > div:first-child {
@@ -388,8 +384,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .workspace[data-view='split'] .editorPane {
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
     height: 350px;
   }
   .paneBar {
@@ -417,6 +411,6 @@
     padding: 12px;
   }
   .statusBar {
-    padding: 12px;
+    padding: 12px 4px;
   }
 }

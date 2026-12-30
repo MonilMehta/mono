@@ -1,5 +1,6 @@
 'use client';
 
+import { SplitPanes } from '@/components/bubble';
 import type { ToolProps } from '@/lib/paste-routing';
 
 import { useEffect, useState } from 'react';
@@ -57,7 +58,7 @@ export default function TimestampTool({ initial }: ToolProps) {
         </div> : <div className="min-h-28 text-sm text-muted-foreground">Reading local time…</div>}
       </ToolCard>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <ToolCard minHeight="min-h-0">
           <div className="p-4 border-b border-border/20 flex flex-wrap gap-2 items-center justify-between">
             <p className="text-sm font-medium">Unix → Human</p>
@@ -115,7 +116,7 @@ export default function TimestampTool({ initial }: ToolProps) {
             )}
           </ToolBar>
         </ToolCard>
-      </div>
+      </SplitPanes>
     </div>
   );
 }

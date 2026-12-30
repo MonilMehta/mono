@@ -86,7 +86,7 @@ export function PasteIntake({ openTool }: Required<Pick<ToolProps, 'openTool'>>)
           <span>{destination || hasText ? label : 'Auto-detect'}</span><ChevronDown size={14} />
           <select aria-label="Text destination" value={destination} onChange={event => setDestination(event.target.value as ToolId | '')}>
             <option value="">Auto-detect</option>
-            {(['json','json-editor','markdown','text','qr','csv','url','curl','log','svg','timestamp','base64'] as const)
+            {(['json','markdown','text','qr','csv','url','curl','log','svg','timestamp','base64'] as const)
               .map(id => <option key={id} value={id}>{getTool(id)?.label}</option>)}
           </select>
         </label>

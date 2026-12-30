@@ -1,5 +1,6 @@
 'use client';
 
+import { SplitPanes } from '@/components/bubble';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { ToolCard, ToolTextarea, ToolBar } from '@/components/tool-card';
@@ -101,7 +102,7 @@ export default function RegexTool() {
         )}
       </ToolCard>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <ToolCard minHeight="min-h-[300px]">
           <div className="px-4 pt-4 text-xs font-medium text-muted-foreground">Test string</div>
           <ToolTextarea
@@ -137,7 +138,7 @@ export default function RegexTool() {
             </div>
           )}
         </ToolCard>
-      </div>
+      </SplitPanes>
     </div>
   );
 }

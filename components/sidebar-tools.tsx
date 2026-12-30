@@ -117,7 +117,8 @@ export function SidebarTools({ pinned, togglePin, activeTool, onSelect }: Sideba
       </section>}
       <h2 className="sidebar-tools-title">Browse</h2>
       <div className="sidebar-tool-groups">
-        {TOOL_GROUPS.map(({ label, id, tools }) => {
+        {TOOL_GROUPS.map(({ label, id, tools: groupTools }) => {
+          const tools = groupTools.filter(tool => tool.id !== 'json' || !pinned.includes('json'));
           const expanded = openGroups.includes(id);
           return (
             <div key={id}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileJson, Plus, Redo2, Search, Undo2, X } from 'lucide-react';
 import { diffLines } from 'diff';
 import { EditorView } from '@codemirror/view';
@@ -13,13 +13,18 @@ import JsonViewer from '@/components/json-viewer';
 import { CopyButton } from '@/components/copy-button';
 import type { ToolProps } from '@/lib/paste-routing';
 import { formatJsonPathSegment, formatJsonSource, parseJson } from '@/lib/json-utils';
+import { useSearchParams } from 'next/navigation';
+import { useFormatter } from './json-tool';
+import { useJsonDiff } from './json-diff';
+import { useBubble } from '../bubble';
+import { ChoiceGroup } from '../choice-group';
 import JsonCodeEditor from './json-code-editor';
 import { JsonHeader, jumpToError, PREVIEW_LIMIT } from './json-workspace';
 import styles from './json-workspace.module.css';
 
 const SAMPLE = '{\n  "name": "My project",\n  "enabled": true,\n  "items": [\n    { "id": 1, "label": "First item" }\n  ]\n}';
 const OUTLINE_LIMIT = 2000;
-type Draft = { id: number; name: string; original: string; text: string };
+type Draft = { view: { current: EditorView | null }; id: number; name: string; original: string; text: string };
 type Panel = 'Outline' | 'Changes' | 'Tree' | null;
 type Entry = { path: string; from: number; to: number; depth: number; value: string };
 
@@ -55,10 +60,25 @@ function Changes({ original, text }: Pick<Draft, 'original' | 'text'>) {
 }
 
 function draft(id: number, text = '', name = id === 1 ? 'untitled.json' : `untitled-${id}.json`): Draft {
-  return { id, name, text, original: text };
+  text = text.replace(/\r\n?/g, '\n');
+  return { id, name, text, original: text, view: { current: null } };
 }
 
-export default function JsonEditorTool({ initial, openTool }: ToolProps) {
+const modes = ['Format', 'Editor', 'Diff'] as const;
+type Mode = typeof modes[number];
+
+export default function JsonEditorTool({ initial }: ToolProps) {
+  const route = useSearchParams().get('tool');
+  const [mode, setMode] = useState<Mode>(route === 'json-editor' ? 'Editor' : 'Format');
+  const editing = mode === 'Editor';
+  const comparing = mode === 'Diff';
+  const formatting = mode === 'Format';
+  const windowRef = useBubble(comparing);
+  useEffect(() => {
+    if (route === 'json-editor') setMode('Editor');
+    // Text sent from another tool opens formatted. Otherwise keep the mode you left.
+    else if (initial) setMode('Format');
+  }, [route, initial]);
   const [docs, setDocs] = useState(() => [draft(1, initial?.text, initial?.name)]);
   const [active, setActive] = useState(1);
   const nextID = useRef(2);
@@ -70,10 +90,18 @@ export default function JsonEditorTool({ initial, openTool }: ToolProps) {
   const [message, setMessage] = useState('');
   const { isDark } = useTheme();
   const activeTab = useRef<HTMLButtonElement>(null);
-  const views = useRef(new Map<number, { current: EditorView | null }>());
   const current = docs.find(doc => doc.id === active)!;
   const { name, text, original } = current;
-  const editor = () => views.current.get(active)?.current;
+  const activeView = current.view;
+  const editor = () => activeView.current;
+  const update = useCallback((value: string, filename?: string) => {
+    setMessage('');
+    setDocs(list => list.map(doc => doc.id === active ? { ...doc, text: value, name: filename ?? doc.name } : doc));
+  }, [active]);
+  const incoming = useRef(initial ? 1 : 0);
+  const formatter = useFormatter(text, update, activeView, formatting && (route === 'json' || route === 'json-editor'), active, incoming.current === active);
+  const diff = useJsonDiff(comparing, text, update, activeView, isDark);
+  useEffect(() => { if (incoming.current === active) incoming.current = 0; }, [active]);
 
   function add(value = '', filename?: string) {
     const next = draft(nextID.current++, value, filename);
@@ -84,6 +112,7 @@ export default function JsonEditorTool({ initial, openTool }: ToolProps) {
   useEffect(() => {
     if (!initial || initial === lastInput.current) return;
     lastInput.current = initial;
+    incoming.current = nextID.current;
     add(initial.text, initial.name);
   }, [initial]);
 
@@ -91,26 +120,21 @@ export default function JsonEditorTool({ initial, openTool }: ToolProps) {
     if (doc.text !== doc.original && !window.confirm(`Discard changes to ${doc.name}?`)) return;
     const index = docs.indexOf(doc);
     const next = docs.filter(item => item !== doc);
-    views.current.delete(doc.id);
     setDocs(next);
     if (doc.id === active) setActive(next[Math.min(index, next.length - 1)].id);
   }
 
-  function write(id: number, value: string) {
-    if (id === active) setMessage('');
-    setDocs(list => list.map(doc => doc.id === id && doc.text !== value ? { ...doc, text: value } : doc));
-  }
-
   useEffect(() => {
     activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    setPosition(views.current.get(active)?.current?.state.selection.main.head ?? 0);
+    setPosition(activeView.current?.state.selection.main.head ?? 0);
     setMessage('');
-  }, [active]);
+  }, [activeView, editing]);
 
   useEffect(() => {
+    if (!editing) return;
     const timer = setTimeout(() => setChecked(text), 220);
     return () => clearTimeout(timer);
-  }, [text]);
+  }, [editing, text]);
 
   const result = useMemo(() => {
     if (!checked.trim()) return null;
@@ -138,13 +162,19 @@ export default function JsonEditorTool({ initial, openTool }: ToolProps) {
 
   function format(spaces: number) {
     const formatted = formatJsonSource(text, spaces);
-    if (formatted.ok) write(active, formatted.text);
+    if (formatted.ok) update(formatted.text);
     else { setChecked(text); setMessage(formatted.error.message); }
   }
 
   return <>
-    <JsonHeader title="JSON Editor" filename={name} text={text} onOpen={add} />
-    <div className={styles.panel}>
+    <JsonHeader filename={name} text={text} onOpen={formatting ? formatter.load : add}>
+      <ChoiceGroup className={styles.modes} aria-label="JSON mode">
+        {modes.map(item => <button key={item} aria-pressed={mode === item} onClick={() => setMode(item)}>{item}</button>)}
+      </ChoiceGroup>
+    </JsonHeader>
+    <div ref={windowRef} className={styles.window} data-diff={comparing}>
+    <div className={styles.panel} data-dragging={formatting && formatter.dragging} {...(formatting && formatter.drag)}>
+      {editing && <>
       <div className={styles.tabs} role="group" aria-label="Open documents">
         {docs.map(doc => <div key={doc.id}>
           <button ref={doc === current ? activeTab : undefined} aria-pressed={doc === current} onClick={() => setActive(doc.id)} title={doc.name}>
@@ -173,8 +203,8 @@ export default function JsonEditorTool({ initial, openTool }: ToolProps) {
               if (text.trim()) format(spaces);
               break;
             }
-            case 'restore': write(active, original); break;
-            case 'formatter': openTool?.('json', { text, name }); break;
+            case 'restore': update(original); break;
+            case 'formatter': setMode('Format'); break;
           }
         }}>
           <option value="">More…</option>
@@ -186,16 +216,20 @@ export default function JsonEditorTool({ initial, openTool }: ToolProps) {
           <option value="formatter">Inspect in Formatter</option>
         </select>
       </div>
-      <div className={styles.split}>
-        {docs.map(doc => {
-          let ref = views.current.get(doc.id);
-          if (!ref) { ref = { current: null }; views.current.set(doc.id, ref); }
-          return <div className={styles.code} key={doc.id} hidden={doc !== current}>
-            <JsonCodeEditor editor={ref} value={doc.text} isDark={isDark} onChange={value => write(doc.id, value)}
+      </>}
+      {formatting && formatter.toolbar}
+      {comparing && diff.toolbar}
+      <div className={editing ? styles.split : styles.stage}>
+        {docs.map(doc => (
+          <div className={styles.code} key={doc.id} hidden={doc !== current || (formatting && formatter.view !== 'JSON')}>
+            <JsonCodeEditor editor={doc.view} value={doc.text} isDark={isDark} lines={comparing && doc === current ? diff.lines : undefined}
+              hint="Paste JSON here, or open a file…"
+              onChange={formatting && doc === current ? formatter.change : value => { if (doc === current && value !== text) update(value); }}
               onCursor={doc === current ? setPosition : undefined} />
-          </div>;
-        })}
-        {panel && <aside className={styles.side}>
+          </div>
+        ))}
+        {formatting && formatter.inspection}
+        {editing && panel && <aside className={styles.side}>
           <header>{panel}<button aria-label="Close panel" onClick={() => setPanel(null)}><X size={15}/></button></header>
           {!preview ? <p>Preview is paused for large documents. Editing, formatting and download remain available.</p> :
             panel === 'Changes' ? <Changes original={original} text={text} /> :
@@ -211,15 +245,18 @@ export default function JsonEditorTool({ initial, openTool }: ToolProps) {
               </>}
         </aside>}
       </div>
-      <div className={styles.status} role="status">
-        {!text.trim() ? <button onClick={() => write(active, SAMPLE)}>Try a sample</button> :
+      {formatting && formatter.footer}
+      {editing && <div className={styles.status} role="status">
+        {!text.trim() ? <button onClick={() => update(SAMPLE)}>Try a sample</button> :
           pending ? 'Checking JSON…' : result && !result.ok ? <>
             <span className={styles.error}>{result.error.message}</span>
             <button onClick={() => { const cm = editor(); if (cm) jumpToError(cm, result.error); }}>Go to error</button>
           </> : <span>{message || result?.warning || 'Valid JSON'} · {text.length.toLocaleString()} characters</span>}
         {selected && !pending && <CopyButton text={selected.path} label={selected.path} size={13} title="Copy path" />}
         <span>Tabs last until reload. Download to keep changes.</span>
-      </div>
+      </div>}
+    </div>
+    {diff.pane}
     </div>
   </>;
 }
