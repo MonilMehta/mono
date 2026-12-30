@@ -1,5 +1,6 @@
 'use client';
 
+import { useLeavingRow } from './row-motion';
 import { ChoiceGroup } from '@/components/choice-group';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Clock, ExternalLink, GitPullRequest, Pin, Settings2, LayoutGrid, RefreshCw } from 'lucide-react';
@@ -114,6 +115,8 @@ type Props = {
 export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
   const { login, username, setUsername, token, setToken, sections, loading, error, filters, hidden, setHidden, fetchItems, disconnect } = inbox;
   const { options, setOptions, repo, setRepo, source, setSource, priority, setPriority, selected, select, all, showAll } = inbox;
+  const leave = useLeavingRow();
+  const results = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState('');
   const items = mergeMatches(sections);
   const repos = [...new Set(items.map(item => item.repo))].sort();
@@ -128,6 +131,12 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
 
   function pinItems(rows: Match[]) {
     if (!rows.length || (priority === 'p0' && rows.length > availableToday)) return;
+    if (rows.length <= 30) {
+      for (const item of rows) {
+        const row = results.current?.querySelector<HTMLElement>(`[data-match="${item.id}"]`);
+        if (row) leave(row, 'pin', all);
+      }
+    }
     pin(rows, priority);
     select([]);
     setNotice(rows.length === 1 ? `Pinned ${rows[0].repo} #${rows[0].number} to My tasks.` : `Pinned ${rows.length} tasks.`);
@@ -205,10 +214,10 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
     </div>
     {(full || (priority === 'p0' && !availableToday)) && <p role="status">Today holds three tasks. Select fewer or change priority.</p>}
     {notice && <p role="status">{notice}</p>}
-    <div className={styles.results}>
+    <div ref={results} className={styles.results}>
       {matches.map(item => {
         const state = states.get(item.html_url);
-        return <article key={item.id}>
+        return <article key={item.id} data-match={item.id} className="relative">
           <input type="checkbox" disabled={!available(item)} aria-label={`Select ${item.repo} #${item.number}`} checked={available(item) && selected.includes(item.id)}
             onChange={e => select(e.target.checked ? [...selected, item.id] : selected.filter(id => id !== item.id))}/>
           <div>
@@ -220,7 +229,8 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
             {state ? <span><Check size={14}/>{state}</span> : muted(item) ? (
               <button onClick={() => { const next = { ...hidden }; delete next[item.id]; setHidden(next); }}>Unhide</button>
             ) : <>
-              <button title="Hide until updated" aria-label={`Hide #${item.number} until updated`} onClick={() => {
+              <button title="Hide until updated" aria-label={`Hide #${item.number} until updated`} onClick={event => {
+                leave(event.currentTarget.closest('article'), 'hide', all);
                 setHidden({ ...hidden, [item.id]: item.updated_at }); select(selected.filter(id => id !== item.id)); setNotice('Hidden until the next update.');
               }}><Clock size={14} /></button>
               <button disabled={priority === 'p0' && !availableToday} onClick={() => pinItems([item])}><Pin size={14} />Pin task</button>

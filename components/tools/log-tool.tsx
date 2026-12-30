@@ -1,4 +1,6 @@
 'use client';
+import { useLayoutEffect, useRef } from 'react';
+import { play, still, useFlip, visible } from '@/components/motion';
 
 import { ChoiceGroup } from '@/components/choice-group';
 import type { ToolProps } from '@/lib/paste-routing';
@@ -49,10 +51,13 @@ function LogsPanel({ input, setInput }: PanelProps) {
   const [showGroups, setShowGroups] = useState(false);
   const entries = useMemo(() => (input.trim() ? parseLogs(input) : []), [input]);
   const filtered = useMemo(() => (filter === 'all' ? entries : entries.filter((entry) => entry.level === filter)), [entries, filter]);
+  const panel = useRef<HTMLDivElement>(null);
+  useFlip(panel, filter + showGroups);
+  const moves = entries.length <= 300 && input.length <= 64000;
   const groups = useMemo(() => groupErrors(entries), [entries]);
 
   return (
-    <div className="w-full space-y-4">
+    <div ref={panel} className="w-full space-y-4">
       <ToolCard minHeight="min-h-48">
         <ToolTextarea value={input} onChange={setInput} placeholder={`2024-01-15T10:22:01Z INFO Server started\n2024-01-15T10:22:05Z ERROR Failed to connect {"host":"db","code":"ECONNREFUSED"}\n    at connect (/app/db.js:42:11)\n2024-01-15T10:22:06Z WARN Retrying…`} />
         <ToolBar>
@@ -73,13 +78,13 @@ function LogsPanel({ input, setInput }: PanelProps) {
           </ChoiceGroup>
 
           {showGroups && groups.length > 0 && (
-            <ToolCard minHeight="min-h-0"><div className="p-5 space-y-2">{groups.map((group, index) => <div key={index} className="flex items-start justify-between gap-4 text-sm font-mono"><span className="text-destructive break-all">{group.message}</span><span className="text-xs text-muted-foreground shrink-0">×{group.count}</span></div>)}</div></ToolCard>
+            <ToolCard minHeight="min-h-0"><div className="p-5 space-y-2">{groups.map((group, index) => <div key={index} data-flip={moves ? `group-${index}` : undefined} className="flex items-start justify-between gap-4 text-sm font-mono"><span className="text-destructive break-all">{group.message}</span><span className="text-xs text-muted-foreground shrink-0">×{group.count}</span></div>)}</div></ToolCard>
           )}
 
           <ToolCard minHeight="min-h-64">
             <div className="flex-1 overflow-auto p-4 space-y-2">
-              {filtered.map((entry, index) => (
-                <div key={index} className="rounded-xl border border-border/40 bg-secondary/20 px-4 py-3 font-mono text-xs space-y-1">
+              {filtered.map((entry) => (
+                <div key={entry.line} data-flip={moves ? entry.line : undefined} className="rounded-xl border border-border/40 bg-secondary/20 px-4 py-3 font-mono text-xs space-y-1">
                   <div className="flex flex-wrap items-center gap-2"><span className="text-muted-foreground/60">L{entry.line}</span>{entry.timestamp && <span className="text-violet-600 dark:text-violet-400">{entry.timestamp}</span>}<span className={`uppercase font-semibold ${levelColor[entry.level]}`}>{entry.level}</span></div>
                   <div className={levelColor[entry.level]}>{entry.message}</div>
                   {entry.json != null && <pre className="text-emerald-700 dark:text-emerald-400 whitespace-pre-wrap">{JSON.stringify(entry.json, null, 2)}</pre>}
@@ -101,10 +106,26 @@ function StackPanel({ input, setInput }: PanelProps) {
   const [compact, setCompact] = useState(false);
   const parsed = useMemo(() => (input.trim() ? parseStackTrace(input) : null), [input]);
   const cleaned = useMemo(() => (parsed ? formatCleanStack(parsed, appOnly, compact) : ''), [parsed, appOnly, compact]);
+  const panel = useRef<HTMLDivElement>(null);
+  useFlip(panel, `${appOnly}-${compact}`);
+  const ids = parsed && parsed.frames.length <= 300 && input.length <= 64000
+    ? new Map(parsed.frames.map((frame, i) => [frame, i])) : null;
+  const previousCompact = useRef(compact);
+  useLayoutEffect(() => {
+    const changed = previousCompact.current !== compact;
+    previousCompact.current = compact;
+    if (!changed || !panel.current || still()) return;
+    const animations = Array.from(panel.current.querySelectorAll<HTMLElement>('[data-prefix]'), location => {
+      if (!visible(location)) return;
+      const width = Number(location.dataset.prefix);
+      return play(location, { left: [`${compact ? width : -width}ch`, '0ch'] }, { duration: 320 });
+    });
+    return () => animations.forEach(a => a?.cancel());
+  }, [compact, appOnly, parsed]);
   const frames = parsed ? (appOnly ? parsed.frames.filter((frame) => frame.isApp) : parsed.frames) : [];
 
   return (
-    <div className="w-full space-y-4">
+    <div ref={panel} className="w-full space-y-4">
       <ToolCard minHeight="min-h-48">
         <ToolTextarea value={input} onChange={setInput} placeholder={`TypeError: Cannot read properties of undefined (reading 'map')\n    at UserList (/app/src/components/UserList.tsx:42:18)\n    at renderWithHooks (/app/node_modules/react-dom/cjs/react-dom.development.js:15486:18)\n    at processChild (/app/node_modules/react-dom/cjs/react-dom.development.js:21000:14)`} />
         <ToolBar><span className="text-xs text-muted-foreground">Paste a JS / RN / Next stack trace</span>{input && <button onClick={() => setInput('')} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>}</ToolBar>
@@ -121,8 +142,11 @@ function StackPanel({ input, setInput }: PanelProps) {
             <div className="border-b border-border/40 p-5"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Error</p><p className="whitespace-pre-wrap font-mono text-sm text-destructive">{parsed.errorMessage}</p></div>
             <div className="flex-1 overflow-auto p-4 space-y-1.5">
               {frames.map((frame, index) => (
-                <div key={index} className={`rounded-lg px-3 py-2 font-mono text-xs ${frame.isApp ? 'bg-primary/5 text-foreground' : frame.isNodeModules ? 'bg-secondary/40 text-muted-foreground' : 'bg-secondary/20 text-muted-foreground/70'}`}>
-                  {compact ? <FrameLocation frame={frame} /> : <>{frame.functionName && <span className="text-amber-700 dark:text-amber-400">{frame.functionName} </span>}<span className="text-muted-foreground"><FrameLocation frame={frame} /></span>{frame.isNodeModules && <span className="ml-2 text-[10px] uppercase tracking-wide opacity-60">deps</span>}</>}
+                <div key={ids?.get(frame) ?? index} data-flip={ids?.get(frame)} className={`rounded-lg px-3 py-2 font-mono text-xs ${frame.isApp ? 'bg-primary/5 text-foreground' : frame.isNodeModules ? 'bg-secondary/40 text-muted-foreground' : 'bg-secondary/20 text-muted-foreground/70'}`}>
+                  {!compact && frame.functionName && <span className="text-amber-700 dark:text-amber-400">{frame.functionName} </span>}
+                  <span className={compact ? 'relative' : 'relative text-muted-foreground'}
+                    data-prefix={ids && frame.functionName ? Math.min(32, frame.functionName.length + 1) : undefined}><FrameLocation frame={frame} /></span>
+                  {!compact && frame.isNodeModules && <span className="ml-2 text-[10px] uppercase tracking-wide opacity-60">deps</span>}
                 </div>
               ))}
               {frames.length === 0 && <p className="p-2 text-sm text-muted-foreground">No frames match the current filter.</p>}

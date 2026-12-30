@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { play, visible } from './motion';
+import { pushPin, useLeavingRow } from './row-motion';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { ChevronRight, Pin, PinOff } from 'lucide-react';
 import { getTool, TOOL_GROUPS, type ToolDef, type ToolId } from '@/lib/tools-registry';
 import type { ToolPins } from './use-pinned-tools';
@@ -66,14 +68,25 @@ export function WorkspaceMark({ id }: { id: keyof typeof marks }) {
 }
 
 interface SidebarToolsProps extends ToolPins {
+  pendingPin: React.RefObject<ToolId | null>;
   activeTool: ToolId | null;
   onSelect: (id: ToolId) => void;
 }
 
-export function SidebarTools({ pinned, togglePin, activeTool, onSelect }: SidebarToolsProps) {
+export function SidebarTools({ pendingPin, pinned, togglePin, activeTool, onSelect }: SidebarToolsProps) {
   const activeGroup = activeTool && activeTool !== 'library' ? getTool(activeTool)?.category : undefined;
   const [openGroups, setOpenGroups] = useState<string[]>(() => activeGroup ? [activeGroup] : []);
   const navigation = useRef<HTMLElement>(null);
+  const leave = useLeavingRow();
+  useLayoutEffect(() => {
+    const id = pendingPin.current;
+    pendingPin.current = null;
+    if (!id) return;
+    const row = navigation.current?.querySelector<HTMLElement>(`[data-shortcut="${id}"]`);
+    if (!row || !visible(row)) return;
+    const animation = play(row, { height: ['0px', row.offsetHeight + 'px'], opacity: [0, 1], overflow: ['hidden', 'hidden'] }, { duration: 240 });
+    return () => animation?.cancel();
+  }, [pinned, pendingPin]);
 
   useEffect(() => {
     if (!activeGroup || (activeTool && pinned.includes(activeTool))) return;
@@ -94,14 +107,18 @@ export function SidebarTools({ pinned, togglePin, activeTool, onSelect }: Sideba
     const PinIcon = isPinned ? PinOff : Pin;
     const action = isPinned ? 'Unpin' : 'Pin';
     return (
-      <li key={id}>
+      <li key={id} data-shortcut={shortcut ? id : undefined}>
         <button className="sidebar-tool-row" aria-label={label} aria-current={selected ? 'page' : undefined}
           onClick={() => onSelect(id)}>
           <span className="sidebar-tool-icon"><Icon size={16} strokeWidth={1.7} /></span>
           <span className="sidebar-tool-label">{label}</span>
         </button>
         <button className="sidebar-pin" data-marked={!shortcut && isPinned} title={action}
-          aria-label={`${action} ${label}`} onClick={() => togglePin(id)}>
+          aria-label={`${action} ${label}`} onClick={event => {
+            if (shortcut) leave(event.currentTarget.parentElement, 'unpin');
+            else pushPin(event.currentTarget, isPinned);
+            togglePin(id);
+          }}>
           {!shortcut && isPinned && <Pin className="sidebar-pin-mark" size={12} fill="currentColor" />}
           <PinIcon size={14} />
         </button>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useLeavingRow } from './row-motion';
 import { ChoiceGroup } from '@/components/choice-group';
 import { animate, AnimatePresence, motion, type PanInfo, useMotionTemplate, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { Archive, ArrowUp, Braces, LayoutGrid, List, CheckCircle2, Circle, ExternalLink, FileText, GitPullRequest, ImagePlus, Link2, PenTool, RotateCcw, Search, Terminal, Trash2, X } from 'lucide-react';
@@ -260,6 +261,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   const boardRef = useRef<HTMLDivElement>(null);
   const [boardWidth, setBoardWidth] = useState(0);
   const query = cardQuery.trim().toLowerCase();
+  const leave = useLeavingRow();
   const showList = view === 'list' || Boolean(query);
   const reducedMotion = useReducedMotion();
   const archiveRef = useRef<HTMLButtonElement>(null);
@@ -777,7 +779,10 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
             </div>}
             {matches.map(item => (
               <div className="task-list-row" key={item.id}>
-                <button className="task-list-action" aria-label={`Complete ${item.text}`} title="Complete" onClick={() => completeArtifacts([item.id])}><Circle size={19} /></button>
+                <button className="task-list-action" aria-label={`Complete ${item.text}`} title="Complete" onClick={event => {
+                  leave(event.currentTarget.parentElement, 'complete');
+                  completeArtifacts([item.id]);
+                }}><Circle size={19} /></button>
                 <button className="task-list-title" title="Edit task" onClick={() => setEditingId(item.id)}>
                   {item.imageUrl && <img src={item.imageUrl} alt="" />}
                   <span>{item.text}</span>

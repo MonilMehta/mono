@@ -4,7 +4,9 @@ import { ChoiceGroup } from '@/components/choice-group';
 import { SplitPanes, PaneTransitions } from '@/components/bubble';
 import type { ToolProps } from '@/lib/paste-routing';
 
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { play, visible } from '@/components/motion';
+import { openFromTop } from '@/components/split-flap';
+import { useLayoutEffect, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Code2, LoaderCircle, Play, Square, Terminal } from 'lucide-react';
 import { CodeHighlight } from '@/components/code-highlight';
 import { CopyButton } from '@/components/copy-button';
@@ -65,6 +67,54 @@ export default function CurlTool({ initial }: ToolProps) {
   const [clientError, setClientError] = useState('');
   const [clientResponse, setClientResponse] = useState<ClientResponse | null>(null);
   const [responseView, setResponseView] = useState<ResponseView>('body');
+  const header = useRef<HTMLHeadingElement>(null);
+  const flight = useRef<((failed?: boolean) => void) | undefined>(undefined);
+  useLayoutEffect(() => () => flight.current?.(), [mode, input]);
+  useLayoutEffect(() => {
+    if (!clientResponse || clientResponse.body.length > 32000) return;
+    const title = header.current;
+    const status = openFromTop(title?.nextElementSibling ?? null);
+    const body = openFromTop(title?.parentElement?.parentElement?.nextElementSibling ?? null, 65);
+    return () => { status?.cancel(); body?.cancel(); };
+  }, [clientResponse]);
+
+  function launch(button: HTMLButtonElement) {
+    flight.current?.();
+    const target = header.current;
+    if (input.length > 32000 || !visible(button) || !visible(target)) return;
+    const from = button.getBoundingClientRect();
+    const to = target.getBoundingClientRect();
+    const stacked = to.top > from.bottom;
+    const x = stacked ? from.left + from.width / 2 : from.right;
+    const y = stacked ? from.bottom : from.top + from.height / 2;
+    const dot = document.createElement('span');
+    dot.setAttribute('aria-hidden', 'true');
+    dot.className = 'fixed z-50 pointer-events-none rounded-full size-2 bg-primary';
+    dot.style.left = x - 4 + 'px';
+    dot.style.top = y - 4 + 'px';
+    document.body.append(dot);
+    const gap = stacked ? 'translateY(26px)' : 'translateX(30px)';
+    const end = `translate(${stacked ? 0 : to.left - x}px,${to.top + to.height / 2 - y}px)`;
+    const animation = play(dot, [
+      { opacity: 0, transform: 'none' },
+      { opacity: 1, transform: gap, offset: .35 },
+      { opacity: 0, transform: end },
+    ], { duration: 420, easing: 'ease-in-out' });
+    if (!animation) return dot.remove();
+    animation.onfinish = animation.oncancel = () => dot.remove();
+    flight.current = failed => {
+      if (!failed || animation.playState !== 'running') {
+        animation.cancel();
+        dot.remove();
+        return;
+      }
+      const effect = animation.effect as KeyframeEffect;
+      effect.setKeyframes([{ transform: gap, opacity: 1 }, { transform: gap, opacity: 0 }]);
+      effect.updateTiming({ duration: 100 });
+      animation.currentTime = 0;
+    };
+  }
+
   const requestControllerRef = useRef<AbortController | null>(null);
   useEffect(() => () => requestControllerRef.current?.abort(), []);
 
@@ -100,8 +150,9 @@ export default function CurlTool({ initial }: ToolProps) {
     setClientResponse(null);
   }
 
-  async function sendRequest() {
+  async function sendRequest(button: HTMLButtonElement) {
     if (!browserRequest.request || sending) return;
+    launch(button);
     setSending(true);
     setClientError('');
     setClientResponse(null);
@@ -129,6 +180,7 @@ export default function CurlTool({ initial }: ToolProps) {
       });
     } catch (error) {
       if (controller !== requestControllerRef.current) return;
+      flight.current?.(!controller.signal.aborted);
       if (controller.signal.aborted) {
         setClientError('Request cancelled.');
       } else {
@@ -194,14 +246,14 @@ export default function CurlTool({ initial }: ToolProps) {
                   <Square size={12} /> Cancel
                 </button>
               ) : (
-                <button onClick={() => void sendRequest()} disabled={!browserRequest.request} className="gum-button inline-flex items-center gap-2 px-4 py-2 text-[13px] font-semibold disabled:pointer-events-none disabled:opacity-40">
+                <button onClick={event => void sendRequest(event.currentTarget)} disabled={!browserRequest.request} className="gum-button inline-flex items-center gap-2 px-4 py-2 text-[13px] font-semibold disabled:pointer-events-none disabled:opacity-40">
                   <Play size={14} /> Send
                 </button>
               )}
             </ToolBar>
           </ToolCard>
 
-          <ResponseCard sending={sending} error={clientError} response={clientResponse} view={responseView} onView={setResponseView} />
+          <ResponseCard header={header} sending={sending} error={clientError} response={clientResponse} view={responseView} onView={setResponseView} />
         </SplitPanes>
         )}
       </PaneTransitions>
@@ -265,7 +317,8 @@ function RequestSummary({ parsed, omittedHeaders }: { parsed: ParsedCurl; omitte
   );
 }
 
-function ResponseCard({ sending, error, response, view, onView }: {
+function ResponseCard({ header, sending, error, response, view, onView }: {
+  header: React.RefObject<HTMLHeadingElement | null>;
   sending: boolean;
   error: string;
   response: ClientResponse | null;
@@ -277,7 +330,7 @@ function ResponseCard({ sending, error, response, view, onView }: {
     <ToolCard minHeight="min-h-[560px]">
       <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
         <div>
-          <h3 className="text-[15px] font-bold">Response</h3>
+          <h3 ref={header} className="text-[15px] font-bold">Response</h3>
           {response && <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{response.status} {response.statusText} · {response.elapsed} ms · {response.size} B</p>}
         </div>
         {response && (

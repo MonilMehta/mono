@@ -1,4 +1,5 @@
 'use client';
+import { play, still, visible } from '@/components/motion';
 
 import { useEffect, useRef, type RefObject } from 'react';
 import { EditorState, Compartment } from '@codemirror/state';
@@ -17,6 +18,7 @@ const jsonColors = HighlightStyle.define([
 ]);
 
 type Props = {
+  formatted?: RefObject<string | null>;
   value: string;
   onChange: (value: string, pasted: boolean) => void;
   onCursor?: (offset: number) => void;
@@ -27,7 +29,7 @@ type Props = {
   lines?: number[];
 };
 
-export default function JsonCodeEditor({ value, onChange, onCursor, isDark, editor, hint, lines, label }: Props) {
+export default function JsonCodeEditor({ formatted, value, onChange, onCursor, isDark, editor, hint, lines, label }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const handlers = useRef({ onChange, onCursor });
   const marks = useRef(new Compartment());
@@ -93,8 +95,24 @@ export default function JsonCodeEditor({ value, onChange, onCursor, isDark, edit
         annotations: isolateHistory.of('full'),
         selection: { anchor: 0 }, scrollIntoView: true,
       });
+      if (!formatted || formatted.current !== value) return;
+      formatted.current = null;
+      if (still()) return;
+      const animations: Animation[] = [];
+      const frame = requestAnimationFrame(() => {
+        if (still()) return;
+        for (const line of view.contentDOM.querySelectorAll('.cm-line')) {
+          if (!visible(line, view.scrollDOM)) continue;
+          const spaces = line.textContent?.match(/^ */)?.[0].length ?? 0;
+          const animation = play(line, spaces ? { transform: [`translateX(-${spaces}ch)`, 'none'] } : { opacity: [.65, 1] },
+            { duration: 200, delay: Math.min(100, animations.length * 9) });
+          if (animation) animations.push(animation);
+          if (animations.length === 60) break;
+        }
+      });
+      return () => { cancelAnimationFrame(frame); animations.forEach(a => a.cancel()); };
     }
-  }, [value]);
+  }, [value, formatted]);
 
   useEffect(() => {
     editor.current?.dispatch({ effects: theme.current.reconfigure(EditorView.theme({}, { dark: isDark })) });

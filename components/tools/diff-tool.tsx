@@ -1,4 +1,7 @@
 'use client';
+import { RollingDigits } from './rolling-digits';
+import { play, still } from '@/components/motion';
+import { useLayoutEffect } from 'react';
 
 import { SplitPanes } from '@/components/bubble';
 import { useMemo, useState, useRef, useEffect } from 'react';
@@ -120,6 +123,40 @@ export default function DiffTool() {
     same: diff.filter((d) => d.type === 'same').length,
   }), [diff]);
 
+  const previous = useRef(-1);
+  useLayoutEffect(() => {
+    const old = previous.current;
+    previous.current = currentDiffIndex;
+    if (old < 0 || old === currentDiffIndex || currentDiffIndex < 0 || diff.length > 2000 || still()) return;
+    const rows = lineRefs.current;
+    function block(index: number) {
+      const start = diffBlocks[index];
+      let end = start;
+      while (diff[end] && diff[end].type !== 'same') end++;
+      return rows.slice(start, end);
+    }
+    const before = block(old);
+    const after = block(currentDiffIndex);
+    const from = before[0], to = after[0];
+    const lastFrom = before.at(-1), lastTo = after.at(-1);
+    if (!from || !to || !lastFrom || !lastTo || before.length + after.length > 100) return;
+    const pane = to.parentElement!;
+    const startHeight = lastFrom.offsetTop + lastFrom.offsetHeight - from.offsetTop;
+    const endHeight = lastTo.offsetTop + lastTo.offsetHeight - to.offsetTop;
+    const outline = document.createElement('div');
+    outline.ariaHidden = 'true';
+    outline.className = 'absolute rounded border border-primary/40 pointer-events-none';
+    Object.assign(outline.style, { left: to.offsetLeft + 'px', top: to.offsetTop + 'px',
+      width: to.offsetWidth + 'px', height: endHeight + 'px' });
+    pane.append(outline);
+    const travel = play(outline, { transform: [`translateY(${from.offsetTop - to.offsetTop}px)`, 'none'],
+      height: [startHeight + 'px', endHeight + 'px'] }, { duration: 340, easing: 'ease-in-out' });
+    if (travel) travel.onfinish = travel.oncancel = () => outline.remove();
+    else outline.remove();
+    const hide = after.map(row => play(row, { borderColor: ['transparent', 'transparent'] }, { duration: 340 }));
+    return () => { travel?.cancel(); hide.forEach(a => a?.cancel()); outline.remove(); };
+  }, [currentDiffIndex, diff, diffBlocks]);
+
   const goToDiff = (dir: 1 | -1) => {
     if (diffBlocks.length === 0) return;
     let nextIndex = currentDiffIndex + dir;
@@ -130,7 +167,7 @@ export default function DiffTool() {
     const lineIndex = diffBlocks[nextIndex];
     const el = lineRefs.current[lineIndex];
     if (el) {
-       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+       el.scrollIntoView({ behavior: still() ? 'instant' : 'smooth', block: 'center' });
     }
   };
 
@@ -180,7 +217,7 @@ export default function DiffTool() {
             {diffBlocks.length > 0 && (
               <div className="flex items-center gap-1.5 ml-auto border border-border/50 rounded-lg p-0.5">
                 <span className="text-xs text-muted-foreground px-2">
-                  {currentDiffIndex >= 0 ? currentDiffIndex + 1 : 0} / {diffBlocks.length}
+                  <RollingDigits value={String(currentDiffIndex + 1)} /> / {diffBlocks.length}
                 </span>
                 <button
                   onClick={() => goToDiff(-1)}
@@ -199,7 +236,7 @@ export default function DiffTool() {
               </div>
             )}
           </ToolBar>
-          <div className="overflow-auto max-h-[500px] p-4 font-mono text-xs leading-[1.6]">
+          <div className="relative overflow-auto max-h-[500px] p-4 font-mono text-xs leading-[1.6]">
             {tooLarge && <p role="alert">Too many changes for a live comparison. Try a smaller selection.</p>}
             {!tooLarge && newline && <p className="mb-2 text-muted-foreground">{newline}</p>}
             {diff.map((line, i) => {

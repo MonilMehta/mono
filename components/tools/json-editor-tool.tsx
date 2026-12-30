@@ -162,7 +162,10 @@ export default function JsonEditorTool({ initial }: ToolProps) {
 
   function format(spaces: number) {
     const formatted = formatJsonSource(text, spaces);
-    if (formatted.ok) update(formatted.text);
+    if (formatted.ok) {
+      formatter.formatted.current = formatted.text !== text && formatted.text.length <= 100000 ? formatted.text : null;
+      update(formatted.text);
+    }
     else { setChecked(text); setMessage(formatted.error.message); }
   }
 
@@ -222,7 +225,7 @@ export default function JsonEditorTool({ initial }: ToolProps) {
       <div className={editing ? styles.split : styles.stage}>
         {docs.map(doc => (
           <div className={styles.code} key={doc.id} hidden={doc !== current || (formatting && formatter.view !== 'JSON')}>
-            <JsonCodeEditor editor={doc.view} value={doc.text} isDark={isDark} lines={comparing && doc === current ? diff.lines : undefined}
+            <JsonCodeEditor formatted={doc === current ? formatter.formatted : undefined} editor={doc.view} value={doc.text} isDark={isDark} lines={comparing && doc === current ? diff.lines : undefined}
               hint="Paste JSON here, or open a file…"
               onChange={formatting && doc === current ? formatter.change : value => { if (doc === current && value !== text) update(value); }}
               onCursor={doc === current ? setPosition : undefined} />

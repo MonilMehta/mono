@@ -120,6 +120,7 @@ export default function TypegenTool() {
             <div className="flex-1 p-5 text-sm text-destructive font-mono">{result.error}</div>
           ) : result.text ? (
             <CodeHighlight
+              moveWords={kind}
               code={result.text}
               language={kind === 'mock' ? 'json' : 'typescript'}
               className="flex-1 p-5"

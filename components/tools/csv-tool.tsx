@@ -1,4 +1,7 @@
 'use client';
+import { useLayoutEffect, useRef } from 'react';
+import { play, still, visible } from '@/components/motion';
+import { useOutputAction } from './scramble';
 
 import { ChoiceGroup } from '@/components/choice-group';
 import { SplitPanes } from '@/components/bubble';
@@ -45,8 +48,25 @@ export default function CsvTool({ initial }: ToolProps) {
     }
   }, [input, mode, delimiter]);
 
+  const { trigger, capture, action, consume } = useOutputAction();
+  const pane = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    const box = pane.current;
+    if (!consume() || !box || result.text.length > 32000 || still() || !visible(box)) return;
+    const animations: (Animation | undefined)[] = [];
+    let record = 0;
+    for (const line of box.children) {
+      if (line.getBoundingClientRect().top >= Math.min(innerHeight, box.getBoundingClientRect().bottom)) break;
+      if (!visible(line, box)) continue;
+      if (mode !== 'csv-to-json' || line.lastElementChild?.textContent === '  {') record++;
+      animations.push(play(line, { opacity: [0, 1], transform: ['translateX(-18px)', 'none'] },
+        { duration: 215, delay: Math.min(record, 8) * 19 }));
+    }
+    return () => animations.forEach(a => a?.cancel());
+  }, [action, result]);
+
   return (
-    <div className="w-full space-y-4">
+    <div onInputCapture={capture} className="w-full space-y-4">
       <ChoiceGroup aria-label="CSV conversion" className="flex flex-wrap items-center gap-2">
         {(
           [
@@ -55,7 +75,7 @@ export default function CsvTool({ initial }: ToolProps) {
             ['json-to-md', 'JSON → Markdown'],
           ] as const
         ).map(([id, label]) => (
-          <ToolChip key={id} active={mode === id} onClick={() => setMode(id)}>
+          <ToolChip key={id} active={mode === id} onClick={() => { trigger(); setMode(id); }}>
             {label}
           </ToolChip>
         ))}
@@ -105,6 +125,7 @@ export default function CsvTool({ initial }: ToolProps) {
             <div role="alert" className="flex-1 p-5 text-sm text-destructive font-mono">{result.error}</div>
           ) : result.text ? (
             <CodeHighlight
+              paneRef={pane}
               code={result.text}
               language={mode === 'csv-to-json' ? 'json' : mode === 'json-to-md' ? 'markdown' : 'plain'}
               className="flex-1 p-5"

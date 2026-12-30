@@ -58,19 +58,9 @@ export function useFormatter(text: string, setText: (value: string, name?: strin
     const cm = editor.current;
     if (!cm) return;
     cm.scrollDOM.scrollTop = cm.scrollDOM.scrollLeft = 0;
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      // Only the visible lines settle into place. Keep the caret and input mounted.
-      requestAnimationFrame(() => {
-        const lines = cm.contentDOM.querySelectorAll('.cm-line');
-        lines.forEach((line, index) => {
-          if (index > 35) return;
-          line.animate([{ opacity: .3, transform: 'translate(-4px, -4px)' }, { opacity: 1, transform: 'none' }],
-            { duration: 180, delay: Math.min(index * 9, 85), fill: 'backwards', easing: 'cubic-bezier(.23,1,.32,1)' });
-        });
-      });
-    }
   }, [editor, setText]);
 
+  const formatted = useRef<string | null>(null);
   const format = useCallback((source: string, spaces: number) => {
     clearTimeout(timer.current);
     if (!source.trim() || source.length > PREVIEW_LIMIT) {
@@ -83,6 +73,7 @@ export function useFormatter(text: string, setText: (value: string, name?: strin
       setNotice(parseJson(source).ok ? next.error.message : 'Could not repair automatically.');
       return;
     }
+    formatted.current = source !== next.text && next.text.length <= 100000 ? next.text : null;
     replace(next.text, next.changes.length ? 'Repaired · ' + next.changes.join(', ') : spaces ? 'Formatted' : 'Minified');
   }, [replace]);
 
@@ -151,7 +142,7 @@ export function useFormatter(text: string, setText: (value: string, name?: strin
     return () => window.removeEventListener('keydown', shortcuts, true);
   }, [enabled, view, text, indent, format]);
 
-  return { load, change, view, dragging,
+  return { formatted, load, change, view, dragging,
     drag: {
       onDragOver(e: React.DragEvent) { e.preventDefault(); setDragging(true); },
       onDragLeave(e: React.DragEvent) { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); },

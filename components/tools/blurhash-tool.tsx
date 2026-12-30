@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { play, still, visible } from '@/components/motion';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, X, Image as ImageIcon2 } from 'lucide-react';
 import { decode, encode } from 'blurhash';
@@ -45,6 +46,45 @@ function generateHashes(img: HTMLImageElement, file: File) {
   };
 }
 
+// The photo sharpens out of its own decoded hash.
+function Photo({ image }: { image: Awaited<ReturnType<typeof generateHashes>> }) {
+  const photo = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    const node = photo.current;
+    if (!node || still() || image.width * image.height > 16_000_000) return;
+    const layer = new Image();
+    let animations: (Animation | undefined)[] = [];
+    // Hidden until decoded, so the sharp photo never flashes first.
+    const hide = play(node, { opacity: [0, 0] }, { duration: 1000 });
+    layer.src = image.blurhashPreview;
+    layer.setAttribute('aria-hidden', 'true');
+    layer.className = 'absolute pointer-events-none rounded-md';
+    let stopped = false;
+    const stop = () => {
+      stopped = true;
+      hide?.cancel();
+      animations.forEach(animation => animation?.cancel());
+      layer.remove();
+    };
+    Promise.all([node.decode(), layer.decode()]).then(() => {
+      if (stopped) return;
+      hide?.cancel();
+      if (!visible(node)) return;
+      const { width, height } = node.getBoundingClientRect();
+      layer.style.width = width + 'px';
+      layer.style.height = height + 'px';
+      node.after(layer);
+      const fade = play(layer, { opacity: [1, 0] }, { duration: 750, easing: 'ease-in-out' });
+      animations = [play(node, [{ filter: 'blur(10px)' }, {}], { duration: 750, easing: 'ease-in-out' }), fade];
+      if (fade) fade.onfinish = () => layer.remove();
+      else layer.remove();
+    }, stop);
+    return stop;
+  }, [image]);
+  return <img ref={photo} src={image.dataUrl} alt={image.name}
+    className="max-w-full max-h-96 object-contain drop-shadow-md rounded-md" />;
+}
+
 export default function BlurhashTool() {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -77,7 +117,7 @@ export default function BlurhashTool() {
             key="input"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
+            exit={{ opacity: 0, transition: { duration: 0.12 } }}
             transition={{ duration: 0.3 }}
             className="flex flex-col h-full min-h-80 lg:min-h-[560px]"
           >
@@ -146,10 +186,7 @@ export default function BlurhashTool() {
             </div>
           </motion.div>
         ) : (
-          <motion.div
-            key="output"
-            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.3 }}
-            className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
+          <div key="output" className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
           >
                 <div className="flex flex-col xl:flex-row xl:items-center justify-end gap-4">
                   <div className="flex items-center gap-1 shrink-0 bg-secondary/40 p-1.5 rounded-2xl border border-border/30">
@@ -183,11 +220,7 @@ export default function BlurhashTool() {
                 <div className="flex-1 surface-panel rounded-2xl overflow-hidden flex flex-col xl:flex-row transition-colors duration-200">
                   <div className="min-w-0 flex-1 flex flex-col border-b xl:border-b-0 xl:border-r border-border/50 min-h-[300px]">
                      <div className="flex-1 relative bg-[repeating-conic-gradient(var(--secondary)_0%_25%,transparent_0%_50%)] bg-size-[20px_20px] flex items-center justify-center p-8">
-                        <img 
-                          src={image.dataUrl} 
-                          alt={image.name} 
-                          className="max-w-full max-h-96 object-contain drop-shadow-md rounded-md"
-                        />
+                        <Photo image={image} />
                      </div>
                      <div className="bg-card px-6 py-4 border-t border-border/50 flex justify-between items-center text-xs text-muted-foreground font-mono">
                         <span className="truncate mr-3" title={image.name}>{image.name}</span>
@@ -243,7 +276,7 @@ export default function BlurhashTool() {
                     </div>
                   </div>
                 </div>
-          </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </div>

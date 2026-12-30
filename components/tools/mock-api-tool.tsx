@@ -1,7 +1,9 @@
 'use client';
 
 import { ChoiceGroup } from '@/components/choice-group';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { play, visible } from '@/components/motion';
+import { SplitFlap } from '@/components/split-flap';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, Link, LoaderCircle, Send } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
 import { buildMockConfig, isValidMockId, MOCK_METHODS, MOCK_TTL_SECONDS, type MockMethod } from '@/lib/mock-api';
@@ -35,6 +37,7 @@ export default function MockApiTool() {
     return () => activeRequest.current?.abort();
   }, []);
 
+  const codeStart = endpoint.lastIndexOf('=') + 1;
   const displayOrigin = origin || 'https://mono.monilmehta.com';
   const noContent = statuses[method] === 204;
   const result = useMemo(() => {
@@ -44,6 +47,16 @@ export default function MockApiTool() {
       return { config: null, error: error instanceof Error ? error.message : 'Invalid response.' };
     }
   }, [bodies, route, statuses]);
+
+  const dot = useRef<HTMLSpanElement>(null);
+  const invalid = useRef(false);
+  useLayoutEffect(() => {
+    const recovered = invalid.current && !result.error;
+    invalid.current = false;
+    if (!recovered || bodies[method].length > 32000 || !visible(dot.current)) return;
+    const ring = play(dot.current, { boxShadow: ['0 0 0 0 currentColor', '0 0 0 7px transparent'] }, { duration: 360 });
+    return () => ring?.cancel();
+  }, [result, method, bodies]);
 
   function resetRequest(keepEndpoint = false) {
     activeRequest.current?.abort();
@@ -165,7 +178,7 @@ export default function MockApiTool() {
         </div>
         {(endpoint || createError) && (
           <div className={`break-all border-b border-border px-4 py-2.5 font-mono text-[11px] sm:px-5 ${createError ? 'text-destructive' : 'text-muted-foreground'}`}>
-            {createError || `${endpoint} · expires in ${MOCK_TTL_SECONDS / 3_600} hours`}
+            {createError || <>{endpoint.slice(0, codeStart)}<SplitFlap mode="endpoint" value={endpoint.slice(codeStart)} /> · expires in {MOCK_TTL_SECONDS / 3_600} hours</>}
           </div>
         )}
 
@@ -183,7 +196,7 @@ export default function MockApiTool() {
                 }`}
               >
                 <span>{item}</span>
-                <span className="font-mono text-[11px] text-muted-foreground">{statuses[item]}</span>
+                <span className="font-mono text-[11px] text-muted-foreground"><SplitFlap mode="status" value={String(statuses[item])} /></span>
               </button>
             ))}
           </ChoiceGroup>
@@ -218,6 +231,7 @@ export default function MockApiTool() {
             <textarea
               value={bodies[method]}
               onChange={(event) => {
+                invalid.current = !!result.error;
                 setBodies((current) => ({ ...current, [method]: event.target.value }));
                 resetRequest();
               }}
@@ -228,7 +242,7 @@ export default function MockApiTool() {
           </div>}
 
           <div role="status" className={`flex items-center gap-2 pt-3 text-[12px] font-medium ${result.error ? 'text-destructive' : 'text-emerald-700 dark:text-emerald-400'}`}>
-            <span className={`h-2 w-2 rounded-full ${result.error ? 'bg-destructive' : 'bg-emerald-600'}`} />
+            <span ref={dot} className={`h-2 w-2 rounded-full ${result.error ? 'bg-destructive' : 'bg-emerald-600'}`} />
             {result.error || (noContent ? 'No content' : 'Valid JSON')}
           </div>
         </div>

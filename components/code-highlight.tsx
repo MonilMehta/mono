@@ -1,10 +1,14 @@
 'use client';
+import { useRef, type RefObject } from 'react';
+import { useFlip } from '@/components/motion';
 
 import { Highlight, themes, type Language } from 'prism-react-renderer';
 import { HighlightedText } from '@/components/highlighted-text';
 import { useTheme } from '@/components/theme-provider';
 
 interface CodeHighlightProps {
+  paneRef?: RefObject<HTMLPreElement | null>;
+  moveWords?: string;
   code: string;
   language: Language;
   searchQuery?: string;
@@ -14,6 +18,8 @@ interface CodeHighlightProps {
 }
 
 export function CodeHighlight({
+  paneRef,
+  moveWords,
   code,
   language,
   searchQuery = '',
@@ -23,10 +29,22 @@ export function CodeHighlight({
 }: CodeHighlightProps) {
   const { isDark } = useTheme();
 
+  const pane = useRef<HTMLPreElement>(null);
+  useFlip(pane, moveWords);
+
   return (
     <Highlight theme={isDark ? themes.vsDark : themes.vsLight} code={code} language={language}>
-      {({ className: prismClassName, style, tokens, getLineProps, getTokenProps }) => (
-        <pre
+      {({ className: prismClassName, style, tokens, getLineProps, getTokenProps }) => {
+        const moves = moveWords && code.length <= 8000 && tokens.flat().length <= 150 &&
+          (code.match(/[\w$]+|[^\w$\s]+/g)?.length ?? 0) <= 150;
+        const seen = new Map<string, number>();
+        function wordId(word: string) {
+          const occurrence = seen.get(word) ?? 0;
+          seen.set(word, occurrence + 1);
+          return word + ':' + occurrence;
+        }
+        return <pre
+          ref={moveWords ? pane : paneRef}
           className={`${prismClassName} overflow-auto font-mono text-[13px] leading-7 ${className}`}
           style={{ ...style, backgroundColor: 'transparent' }}
         >
@@ -48,7 +66,11 @@ export function CodeHighlight({
                     const tokenProps = getTokenProps({ token });
                     return (
                       <span key={tokenIndex} {...tokenProps}>
-                        <HighlightedText text={token.content} query={searchQuery} />
+                        {moves && token.content.trim() ? token.content.split(/([\w$]+)/).map((part, i) =>
+                          !part.trim() ? part : <span key={i} className="inline-block" data-flip={
+                            /^[\w$]+$/.test(part) ? wordId(part) : `${moveWords}-${lineIndex}-${tokenIndex}-${i}`
+                          }>{part}</span>
+                        ) : <HighlightedText text={token.content} query={searchQuery} />}
                       </span>
                     );
                   })}
@@ -56,8 +78,8 @@ export function CodeHighlight({
               </div>
             );
           })}
-        </pre>
-      )}
+        </pre>;
+      }}
     </Highlight>
   );
 }

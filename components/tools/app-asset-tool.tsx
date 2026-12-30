@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, useMemo } from 'react';
+import { play, still } from '@/components/motion';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, X, Image as ImageIcon2, Download } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
@@ -19,6 +20,7 @@ export default function AppAssetTool() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { result: image, loading, error, loadFile, clear } = useLocalImage(image => image);
   const [colorInput, setColorInput] = useState('#ffffff');
+  const [committed, setCommitted] = useState(colorInput);
   const color = hexToRgb(colorInput);
   const backgroundColor = color ? rgbToHex(color) : '';
   const handleDrop = (e: React.DragEvent) => {
@@ -60,7 +62,7 @@ export default function AppAssetTool() {
             key="input"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
+            exit={{ opacity: 0, transition: { duration: 0.12 } }}
             transition={{ duration: 0.3 }}
             className="flex flex-col h-full min-h-80 lg:min-h-[560px]"
           >
@@ -130,10 +132,7 @@ export default function AppAssetTool() {
             </div>
           </motion.div>
         ) : (
-          <motion.div
-            key="output"
-            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.3 }}
-            className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
+          <div key="output" className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
           >
             <div className="flex flex-col xl:flex-row xl:items-center justify-end gap-4">
               <div className="flex items-center gap-1 shrink-0 bg-secondary/40 p-1.5 rounded-2xl border border-border/30">
@@ -173,11 +172,19 @@ export default function AppAssetTool() {
                     <label htmlFor="asset-color" className="text-xs text-muted-foreground mb-1.5 block">Background Color</label>
                     <div className="flex items-center gap-3">
                       <input type="color" aria-label="Pick background color" value={backgroundColor || '#ffffff'}
+                        ref={node => {
+                          if (!node) return;
+                          // Native change fires on commit, React onChange also streams input.
+                          const finish = () => setCommitted(node.value);
+                          node.addEventListener('change', finish);
+                          return () => node.removeEventListener('change', finish);
+                        }}
                         onChange={e => setColorInput(e.target.value)}
                         className="w-8 h-8 rounded cursor-pointer bg-transparent border-0 p-0" />
                       <input type="text" id="asset-color" aria-invalid={!color} value={colorInput}
                         onChange={e => setColorInput(e.target.value)}
-                        onBlur={() => { if (color) setColorInput(backgroundColor); }}
+                        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                        onBlur={() => { if (color) { setColorInput(backgroundColor); setCommitted(backgroundColor); } }}
                         className="min-w-0 flex-1 bg-secondary border border-border/50 rounded-lg px-3 py-1.5 text-sm font-mono" />
                     </div>
                     {!color && <p role="alert" className="mt-2 text-sm text-destructive">Enter 3 or 6 hex digits.</p>}
@@ -197,19 +204,33 @@ export default function AppAssetTool() {
 
               <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {assets.map(asset => (
-                  <AssetPreview key={asset.name} asset={asset} image={image} background={backgroundColor} />
+                  <AssetPreview key={asset.name} asset={asset} image={image} background={backgroundColor} committed={committed} />
                 ))}
               </div>
             </div>
-          </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </div>
   );
 }
 
-function AssetPreview({ asset, image, background }: {
-  asset: typeof assets[number]; image: HTMLImageElement; background: string;
+function drawAsset(ctx: CanvasRenderingContext2D, image: HTMLImageElement, fit: string, background: string) {
+  const { width: w, height: h } = ctx.canvas;
+  ctx.clearRect(0, 0, w, h);
+  if (background) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, w, h);
+  }
+  const sx = w / image.naturalWidth, sy = h / image.naturalHeight;
+  const scale = fit === 'contain' ? Math.min(sx, sy) * 0.8 : Math.max(sx, sy);
+  const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(image, (w - width) / 2, (h - height) / 2, width, height);
+}
+
+function AssetPreview({ asset, image, background, committed }: {
+  asset: typeof assets[number]; image: HTMLImageElement; background: string; committed: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState('');
@@ -221,15 +242,40 @@ function AssetPreview({ asset, image, background }: {
     const ctx = canvas.current?.getContext('2d');
     if (!ctx) { setError('Image rendering is unavailable.'); return; }
     setError('');
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, w, h);
-    const sx = w / image.naturalWidth, sy = h / image.naturalHeight;
-    const scale = fit === 'contain' ? Math.min(sx, sy) * 0.8 : Math.max(sx, sy);
-    const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, (w - width) / 2, (h - height) / 2, width, height);
+    drawAsset(ctx, image, fit, background);
   }, [image, background, w, h, fit]);
+
+  const previous = useRef<{ image: HTMLImageElement; committed: string }>(undefined);
+  useLayoutEffect(() => () => { previous.current = undefined; }, []);
+  useLayoutEffect(() => {
+    const old = previous.current;
+    previous.current = { image, committed };
+    const node = canvas.current;
+    const loaded = old?.image !== image;
+    if (!node || !background || error || still() || image.naturalWidth * image.naturalHeight > 16_000_000 ||
+        (!loaded && (old.committed === committed || background !== committed))) return;
+    const box = node.getBoundingClientRect();
+    if (!box.width || box.top >= innerHeight || box.bottom <= 0) return;
+
+    // Keep the logo visible above the rising edge, even with a transparent PNG.
+    const layer = document.createElement('canvas');
+    layer.width = Math.ceil(box.width * 2);
+    layer.height = Math.ceil(box.height * 2);
+    const ctx = layer.getContext('2d');
+    if (!ctx) return;
+    drawAsset(ctx, image, fit, loaded ? '' : old.committed);
+    layer.className = 'absolute rounded-md pointer-events-none';
+    layer.style.width = box.width + 'px';
+    layer.style.height = box.height + 'px';
+    layer.setAttribute('aria-hidden', 'true');
+    node.after(layer);
+    const options = { duration: 330, delay: assets.indexOf(asset) * 40 };
+    const pour = play(node, { clipPath: ['inset(100% 0 0)', 'inset(0% 0 0)'] }, options);
+    const uncover = play(layer, { clipPath: ['inset(0 0 0%)', 'inset(0 0 100%)'] }, options);
+    if (uncover) uncover.onfinish = uncover.oncancel = () => layer.remove();
+    else layer.remove();
+    return () => { pour?.cancel(); uncover?.cancel(); layer.remove(); };
+  }, [image, committed, background, error, asset, fit]);
 
   function download() {
     if (!canvas.current || !background) return;
@@ -253,7 +299,7 @@ function AssetPreview({ asset, image, background }: {
         <Download size={14} />
       </button>
     </div>
-    <div className="flex-1 bg-[repeating-conic-gradient(var(--secondary)_0%_25%,transparent_0%_50%)] bg-size-[16px_16px] rounded-xl flex items-center justify-center p-4 overflow-hidden border border-border/30 min-h-[160px]">
+    <div className="relative flex-1 bg-[repeating-conic-gradient(var(--secondary)_0%_25%,transparent_0%_50%)] bg-size-[16px_16px] rounded-xl flex items-center justify-center p-4 overflow-hidden border border-border/30 min-h-[160px]">
       <canvas ref={canvas} width={w} height={h} aria-label={name} hidden={!background || !!error}
         className="max-w-full max-h-60 object-contain rounded-md shadow-sm" />
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

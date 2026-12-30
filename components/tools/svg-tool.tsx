@@ -3,7 +3,9 @@
 import { ChoiceGroup } from '@/components/choice-group';
 import type { ToolProps } from '@/lib/paste-routing';
 
-import { useMemo, useRef, useState } from 'react';
+import { countLabel, outline } from '@/lib/svg-draw';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { play, still } from '@/components/motion';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, AlertCircle, X, Code2, MonitorPlay, FileJson, Smartphone, Link } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
@@ -37,7 +39,30 @@ export default function SvgTool({ initial }: ToolProps) {
   const sourceBytes = new TextEncoder().encode(input).length;
   const savings = minified ? Math.round((1 - new TextEncoder().encode(minified).length / sourceBytes) * 100) : 0;
 
+  const requested = useRef(false);
+  const draw = useCallback((panel: HTMLDivElement | null) => {
+    if (!panel || !requested.current) return;
+    const node = panel.querySelector('img');
+    if (!node) return;
+    const box = node.getBoundingClientRect();
+    if (still() || !box.width || box.bottom <= 0 || box.top >= innerHeight) return;
+    const drawing = outline(markup, sourceBytes);
+    if (!drawing) return;
+    const layer = new Image();
+    layer.className = 'absolute inset-0 w-full h-full object-contain pointer-events-none';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.src = toDataUri(drawing);
+    node.after(layer);
+    const fill = play(node, { opacity: [0, 1] }, { delay: 440, duration: 260, easing: 'ease-in' });
+    const fade = play(layer, { opacity: [1, 0] }, { delay: 500, duration: 200 });
+    const stop = countLabel(panel.querySelector<HTMLElement>('[data-saved]'), 700, p => String(Math.round(savings * p)));
+    if (fade) fade.onfinish = fade.oncancel = () => layer.remove();
+    else layer.remove();
+    return () => { fill?.cancel(); fade?.cancel(); layer.remove(); stop?.(); };
+  }, [input, markup, savings, sourceBytes, tab]);
+
   const handleInputChange = (value: string) => {
+    requested.current = false;
     job.current++;
     setFileError('');
     setInput(value);
@@ -85,7 +110,7 @@ export default function SvgTool({ initial }: ToolProps) {
             key="input"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
+            exit={{ opacity: 0, transition: { duration: 0.12 } }}
             transition={{ duration: 0.3 }}
             className="flex flex-col"
           >
@@ -192,7 +217,7 @@ export default function SvgTool({ initial }: ToolProps) {
                   )}
                   {isValidSvg && (
                     <button
-                      onClick={() => setShowOutput(true)}
+                      onClick={() => { requested.current = true; setShowOutput(true); }}
                       className="ml-2 px-5 py-2.5 rounded-2xl bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-opacity flex items-center gap-2"
                     >
                       Preview & Convert
@@ -203,13 +228,7 @@ export default function SvgTool({ initial }: ToolProps) {
             </div>
           </motion.div>
         ) : (
-          <motion.div
-            key="output"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.3 }}
-            className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
+          <div ref={draw} key="output" className="flex flex-col h-full min-h-80 lg:min-h-[560px] gap-6"
           >
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
               <ChoiceGroup aria-label="SVG output" className="flex items-center gap-1 bg-secondary/40 p-1.5 rounded-2xl max-w-full w-fit overflow-x-auto no-scrollbar shrink-0 border border-border/30">
@@ -229,7 +248,7 @@ export default function SvgTool({ initial }: ToolProps) {
                   return (
                     <button
                       key={t} aria-pressed={tab === t}
-                      onClick={() => setTab(t)}
+                      onClick={() => { requested.current = false; setTab(t); }}
                       className={`flex items-center px-5 py-2.5 text-sm font-semibold rounded-xl capitalize whitespace-nowrap transition-all ${
                         tab === t
                           ? 'bg-background text-foreground shadow-sm ring-1 ring-border/50'
@@ -282,7 +301,9 @@ export default function SvgTool({ initial }: ToolProps) {
                     <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider bg-background/80 px-2 py-1 rounded-md">Live Preview</span>
                   </div>
                   {isValidSvg ? (
-                    <img src={dataUri} alt="SVG preview" className="h-full w-full object-contain" />
+                    <div className="relative h-full w-full">
+                      <img src={dataUri} alt="SVG preview" className="h-full w-full object-contain" />
+                    </div>
                   ) : (
                     <p role="alert" className="text-xs text-destructive">Invalid or incomplete SVG</p>
                   )}
@@ -298,7 +319,7 @@ export default function SvgTool({ initial }: ToolProps) {
                       {tab === 'uri' && 'Data URIs'}
                     </span>
                     {tab === 'minify' && isValidSvg && savings >= 0 && (
-                      <span className="text-xs text-accent font-medium">Saved {savings}%</span>
+                      <span className="text-xs text-accent font-medium">Saved <span className="relative"><span data-saved>{savings}</span></span>%</span>
                     )}
                   </div>
                   
@@ -333,7 +354,7 @@ export default function SvgTool({ initial }: ToolProps) {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </div>

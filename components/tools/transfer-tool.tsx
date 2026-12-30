@@ -2,7 +2,8 @@
 
 import { ChoiceGroup } from '@/components/choice-group';
 import { SplitPanes } from '@/components/bubble';
-import { useRef, useState } from 'react';
+import { openFromTop, SplitFlap } from '@/components/split-flap';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { upload } from '@vercel/blob/client';
 import { Check, Download, FileUp, LoaderCircle, RotateCcw, Send, Type } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
@@ -31,6 +32,12 @@ export default function TransferTool() {
   const [receivedText, setReceivedText] = useState('');
   const [receivedFile, setReceivedFile] = useState('');
   const [usedCode, setUsedCode] = useState('');
+  const receipt = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (receivedText.length > 32000) return;
+    const animation = openFromTop(receipt.current);
+    return () => animation?.cancel();
+  }, [receivedText, receivedFile, usedCode]);
   const [receiveError, setReceiveError] = useState('');
   const textBytes = new Blob([text]).size;
   let sendLimitError = '';
@@ -151,7 +158,7 @@ export default function TransferTool() {
               </div>
               <p className="text-[13px] font-semibold text-muted-foreground">Your one-time code</p>
               <div className="mt-3 flex items-center gap-3">
-                <code className="text-[30px] font-bold tracking-[0.2em] text-foreground">{sendCode}</code>
+                <code className="text-[30px] font-bold tracking-[0.2em] text-foreground"><SplitFlap mode="stamp" value={sendCode} /></code>
                 <CopyButton text={sendCode} title="Copy transfer code" />
               </div>
               <p className="mt-3 text-[12px] text-muted-foreground">Keep this page open only if you need the code again.</p>
@@ -246,7 +253,7 @@ export default function TransferTool() {
             {receiveError && <p role="alert" className="mt-3 text-[12px] font-medium text-destructive">{receiveError}</p>}
             {usedCode && usedCode === receiveCode && <p role="status" className="mt-3 text-[12px] text-muted-foreground">This code was already used.</p>}
             {receivedText && (
-              <div className="mt-5 flex min-h-0 flex-1 flex-col rounded-[4px] border border-border bg-secondary/20">
+              <div ref={receipt} className="mt-5 flex min-h-0 flex-1 flex-col rounded-[4px] border border-border bg-secondary/20">
                 <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[12px] font-semibold">
                   Received text · {usedCode} <CopyButton text={receivedText} title="Copy received text" />
                 </div>
@@ -254,7 +261,7 @@ export default function TransferTool() {
               </div>
             )}
             {receivedFile && (
-              <div className="mt-6 flex flex-1 flex-col items-center justify-center text-center">
+              <div ref={receipt} className="mt-6 flex flex-1 flex-col items-center justify-center text-center">
                 <Download size={28} className="mb-3 text-primary" />
                 <p className="text-[14px] font-semibold">Downloaded {receivedFile}</p>
                 <p className="mt-1 text-[12px] text-muted-foreground">Code {usedCode} has been used.</p>

@@ -1,4 +1,5 @@
 'use client';
+import { play, still, visible } from '@/components/motion';
 
 import type { ToolProps } from '@/lib/paste-routing';
 
@@ -17,6 +18,32 @@ export default function ChecksumTool({ initial }: ToolProps) {
   const [error, setError] = useState('');
   const [dropError, setDropError] = useState('');
   const input = useRef<HTMLInputElement>(null);
+
+  const status = useRef<HTMLElement>(null);
+  const digest = useRef<HTMLElement>(null);
+  const value = expected.trim();
+  const match = result && matchesChecksum(value, result);
+  const complete = result && value.length === (value.includes('-') ? result.sri.length : result.hex.length);
+  const verdict = match ? 'match' : complete ? 'miss' : '';
+  const format = match && value === result?.sri ? 'sri' : 'hex';
+  useEffect(() => {
+    if (!verdict || still()) return;
+    if (verdict === 'miss' && status.current && visible(status.current)) {
+      const shake = play(status.current, { transform: [0, -3, 3, -3, 3, 0].map(x => `translateX(${x}px)`) },
+        { duration: 260, easing: 'ease-in-out' });
+      return () => shake?.cancel();
+    }
+    const node = digest.current;
+    if (!node || !visible(node)) return;
+    const line = document.createElement('span');
+    line.ariaHidden = 'true';
+    line.className = 'absolute bottom-0 left-0 h-px w-full origin-left bg-current pointer-events-none';
+    node.append(line);
+    const run = play(line, { transform: ['scaleX(0)', 'scaleX(1)', 'scaleX(1)'], opacity: [1, 1, 0] }, { duration: 420, easing: 'ease-in-out' });
+    if (run) run.onfinish = run.oncancel = () => line.remove();
+    else line.remove();
+    return () => { run?.cancel(); line.remove(); };
+  }, [verdict, result, format]);
 
   function choose(files: FileList | null) {
     if (!files?.length) return;
@@ -54,9 +81,9 @@ export default function ChecksumTool({ initial }: ToolProps) {
       {file && !result && !error && <p role="status">Calculating checksum…</p>}
       {error && <p className={styles.error} role="alert">{error}</p>}
       {result && <>
-        {expected.trim() && <strong role="status">{matchesChecksum(expected, result) ? 'Checksums match' : 'Checksum mismatch'}</strong>}
+        {expected.trim() && <strong ref={status} role="status">{match ? 'Checksums match' : 'Checksum mismatch'}</strong>}
         {Object.entries({ 'Hex digest': result.hex, 'Subresource integrity': result.sri }).map(([label, text]) =>
-          <div className={styles.result} key={label}><div className="flex items-center justify-between"><strong>{label}</strong><CopyButton text={text} title={`Copy ${label}`} /></div><code className={styles.hash}>{text}</code></div>)}
+          <div className={styles.result} key={label}><div className="flex items-center justify-between"><strong>{label}</strong><CopyButton text={text} title={`Copy ${label}`} /></div><code ref={match && result[format] === text ? digest : null} className={`relative ${styles.hash}`}>{text}</code></div>)}
       </>}
     </div>
   </section>;

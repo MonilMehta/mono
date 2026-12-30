@@ -10,6 +10,7 @@ import { ThemePicker, ThemeProvider, useTheme } from '@/components/theme-provide
 import { CommandPalette } from '@/components/command-palette';
 import { MonoLogo } from '@/components/mono-logo';
 import { SidebarTools, WorkspaceMark } from '@/components/sidebar-tools';
+import { pushPin } from './row-motion';
 import { DEFAULT_PINS, usePinnedTools } from './use-pinned-tools';
 import { TOOLS, TOOL_GROUPS, type ToolId } from '@/lib/tools-registry';
 import type { ToolInput, ToolProps } from '@/lib/paste-routing';
@@ -62,7 +63,12 @@ function AppShellInner() {
   const isHome = requestedTool === null || requestedTool === 'tasks' || isInbox;
   const activeTool = requestedTool === 'json-editor' ? 'json' : requestedTool === 'toolbox' || requestedTool === 'paste' ? 'library' : requestedTool === 'mocker' ? 'typegen' : requestedTool === 'jwt' || requestedTool === 'uuid' ? 'base64' : requestedTool === 'stack' ? 'log' : requestedTool || 'json';
   const { isDark, toggleTheme } = useTheme();
-  const pins = usePinnedTools();
+  const storedPins = usePinnedTools();
+  const pendingPin = useRef<ToolId | null>(null);
+  const pins = { ...storedPins, togglePin(id: ToolId) {
+    pendingPin.current = storedPins.pinned.includes(id) ? null : id;
+    storedPins.togglePin(id);
+  } };
   const inbox = useGitHubInbox();
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -234,7 +240,7 @@ function AppShellInner() {
             </button>
           ))}
         </nav>
-        <SidebarTools {...pins} activeTool={isHome ? null : current.id} onSelect={setTool} />
+        <SidebarTools pendingPin={pendingPin} {...pins} activeTool={isHome ? null : current.id} onSelect={setTool} />
       </aside>
 
       {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/35 backdrop-blur-[2px] min-[720px]:hidden" onClick={() => setSidebarOpen(false)} />}
@@ -249,7 +255,10 @@ function AppShellInner() {
               <button onClick={() => setTool('library')}>Toolbox</button>
               <ChevronRight size={13} /><span>{currentGroup?.label}</span>
               <div className="workspace-nav-actions">
-                <button onClick={() => pins.togglePin(current.id)} aria-pressed={isPinned} aria-label={`${isPinned ? 'Unpin' : 'Pin'} ${current.label}`}
+                <button onClick={event => {
+                  pushPin(event.currentTarget.querySelector('svg'), isPinned);
+                  pins.togglePin(current.id);
+                }} aria-pressed={isPinned} aria-label={`${isPinned ? 'Unpin' : 'Pin'} ${current.label}`}
                   title={isPinned ? 'Unpin from sidebar' : 'Pin to sidebar'}>
                   <Pin size={15} fill={isPinned ? 'currentColor' : 'none'} /><span>{isPinned ? 'Pinned' : 'Pin'}</span>
                 </button>

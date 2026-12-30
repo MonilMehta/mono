@@ -1,5 +1,7 @@
 'use client';
 
+import { CopyButton, drawTick } from '@/components/copy-button';
+import { play, visible } from '@/components/motion';
 import { ChoiceGroup } from '@/components/choice-group';
 import type { ToolProps } from '@/lib/paste-routing';
 
@@ -8,6 +10,7 @@ import {
   isValidElement,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,7 +39,6 @@ import {
   Upload,
 } from 'lucide-react';
 import { CodeHighlight } from '@/components/code-highlight';
-import { CopyButton } from '@/components/copy-button';
 import { useBubble } from '../bubble';
 import { ToolChip } from '@/components/tool-card';
 import { debounce } from '@/lib/debounce';
@@ -120,6 +122,17 @@ export default function MarkdownTool({ initial }: ToolProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const latestRef = useRef(draft);
   const savedRef = useRef<Draft | null>(null);
+
+  const tick = useRef<SVGSVGElement>(null);
+  const edited = useRef(false);
+  const underline = useRef<Animation | undefined>(undefined);
+  useLayoutEffect(() => () => underline.current?.cancel(), [preview]);
+  useLayoutEffect(() => {
+    if (!edited.current || saveStatus !== 'saved') return;
+    edited.current = false;
+    const animation = drawTick(tick.current);
+    return () => animation?.cancel();
+  }, [saveStatus]);
 
   const saveDraft = useCallback((document: Draft) => {
     if (savedRef.current === document) return;
@@ -213,6 +226,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
   }, [rendered, preview]);
 
   function edit(document: Draft) {
+    edited.current = true;
     latestRef.current = document;
     setDraft(document);
     if (loaded) setSaveStatus('waiting');
@@ -437,9 +451,14 @@ export default function MarkdownTool({ initial }: ToolProps) {
                         data-active={activeHeading === heading.id}
                         style={{ paddingLeft: `${Math.min(heading.level - 1, 3) * 10 + 8}px` }}
                         onClick={() => {
-                          previewRef.current
-                            ?.querySelector(`#${heading.id}`)
-                            ?.scrollIntoView({ block: 'start' });
+                          underline.current?.cancel();
+                          const target = previewRef.current?.querySelector(`#${heading.id}`);
+                          target?.scrollIntoView({ block: 'start', behavior: 'instant' });
+                          if (target && heading.text.length <= 500 && visible(target)) {
+                            underline.current = play(target, {
+                              transform: ['scaleX(0)', 'scaleX(1)'], opacity: [1, 1, 0],
+                            }, { duration: 420, easing: 'ease-in-out', pseudoElement: '::after' });
+                          }
                           setActiveHeading(heading.id);
                         }}
                       >
@@ -472,7 +491,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
         <div className={styles.statusBar}>
           <span className="flex items-center gap-1.5" role="status">
             {saveStatus === 'saved' ? (
-              <Check size={12} />
+              <Check ref={tick} size={12} />
             ) : (
               <span className="h-1.5 w-1.5 rounded-full bg-primary" />
             )}

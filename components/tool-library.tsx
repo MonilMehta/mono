@@ -2,7 +2,8 @@
 
 import { ChoiceGroup } from '@/components/choice-group';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useFlip } from './motion';
+import { useRef, useState } from 'react';
 import { ChevronDown, Pin, Search } from 'lucide-react';
 import { TOOL_GROUPS, getTool, type ToolId } from '@/lib/tools-registry';
 import { ToolArt } from './tool-art';
@@ -23,6 +24,8 @@ type Props = ToolPins & Required<Pick<ToolProps, 'openTool'>> & { onSelect: (id:
 export default function ToolLibrary({ openTool, onSelect, pinned, togglePin }: Props) {
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
+  const grid = useRef<HTMLDivElement>(null);
+  useFlip(grid, category);
   const words = query.trim().toLowerCase().split(/\s+/);
   const results = collection.filter(tool => {
     if (category !== 'all' && tool.category !== category) return false;
@@ -50,12 +53,12 @@ export default function ToolLibrary({ openTool, onSelect, pinned, togglePin }: P
           <input aria-label="Filter tools" type="search" placeholder="Filter tools…" value={query} onChange={event => setQuery(event.target.value)} />
         </label>
       </div>
-      <div className={styles.catalog}>
+      <div ref={grid} className={styles.catalog}>
         {results.map(({ id, label, description, icon: Icon }) => {
           const isPinned = pinned.includes(id);
           const action = isPinned ? 'Unpin' : 'Pin';
           return (
-            <div key={id} className={styles.toolItem}>
+            <div key={id} data-flip={id} className={styles.toolItem}>
               <Link href={`/?tool=${id}`} className={styles.toolLink} prefetch={false}
                 onNavigate={event => { event.preventDefault(); onSelect(id); }}>
                 <ToolArt id={id} />

@@ -1,4 +1,7 @@
 'use client';
+import { useLayoutEffect, useRef } from 'react';
+import { play, still, visible } from '@/components/motion';
+import { useOutputAction, scramble } from './scramble';
 
 import { ChoiceGroup } from '@/components/choice-group';
 import { SplitPanes } from '@/components/bubble';
@@ -48,6 +51,8 @@ export default function Base64Tool({ initial }: ToolProps) {
 function Base64Panel({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
   const [mode, setMode] = useState<Base64Mode>('decode');
+  const { trigger, capture, action, consume } = useOutputAction();
+  const pane = useRef<HTMLPreElement>(null);
   const [urlSafe, setUrlSafe] = useState(false);
 
   const { output, error } = useMemo(() => {
@@ -60,12 +65,16 @@ function Base64Panel({ initial }: ToolProps) {
     }
   }, [input, mode, urlSafe]);
 
+  useLayoutEffect(() => {
+    if (consume() && pane.current) return scramble(pane.current, output);
+  }, [action, output]);
+
   return (
     <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <ToolCard minHeight="min-h-[400px]">
         <ChoiceGroup aria-label="Base64 mode" className="flex gap-1.5 px-4 pt-4 pb-0">
           {(['decode', 'encode'] as const).map((item) => (
-            <ToolChip key={item} active={mode === item} onClick={() => setMode(item)} className="capitalize">
+            <ToolChip key={item} active={mode === item} onClick={() => { trigger(); setMode(item); }} className="capitalize">
               {item}
             </ToolChip>
           ))}
@@ -74,19 +83,19 @@ function Base64Panel({ initial }: ToolProps) {
             URL-safe
           </label>
         </ChoiceGroup>
-        <ToolTextarea value={input} onChange={setInput} placeholder={mode === 'decode' ? 'Paste Base64 string...' : 'Text to encode...'} />
+        <div className="contents" onInputCapture={capture}><ToolTextarea value={input} onChange={setInput} placeholder={mode === 'decode' ? 'Paste Base64 string...' : 'Text to encode...'} /></div>
         <ToolBar>
           <span className={`text-xs ${error ? 'text-destructive' : 'text-muted-foreground'}`}>{error || `${input.length} chars`}</span>
         </ToolBar>
       </ToolCard>
 
-      <ToolCard minHeight="min-h-[400px]">
+      <ToolCard className="relative" minHeight="min-h-[400px]">
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Output</span>
           {output && <CopyButton text={output} size={14} />}
         </div>
         {output ? (
-          <pre className="flex-1 px-5 py-4 text-sm font-mono whitespace-pre-wrap break-all overflow-auto text-foreground/85 leading-7">{output}</pre>
+          <pre ref={pane} className="flex-1 px-5 py-4 text-sm font-mono whitespace-pre-wrap break-all overflow-auto text-foreground/85 leading-7">{output}</pre>
         ) : (
           <EmptyState icon={Binary} title="No output yet" description={mode === 'decode' ? 'Paste Base64 on the left to decode it.' : 'Type text on the left to encode it.'} />
         )}
@@ -112,6 +121,14 @@ function parseJwt(token: string) {
 function JwtPanel({ initial }: ToolProps) {
   const [input, setInput] = useState(initial?.text ?? '');
   const result = useMemo(() => (input.trim() ? parseJwt(input) : null), [input]);
+  const { capture, action, consume } = useOutputAction();
+  const cards = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!consume() || !result || 'error' in result || input.length > 16000 || still()) return;
+    const animations = Array.from(cards.current!.children).slice(-3).map((node, i) =>
+      visible(node) ? play(node, { clipPath: ['inset(0 0 100%)', 'inset(0)'] }, { duration: 270, delay: i * 70 }) : undefined);
+    return () => animations.forEach(a => a?.cancel());
+  }, [action, result]);
   const exp = result?.payload?.exp;
   const [now, setNow] = useState(Date.now);
   const expires = typeof exp === 'number' ? new Date(exp * 1000) : null;
@@ -123,7 +140,7 @@ function JwtPanel({ initial }: ToolProps) {
   }, [exp, untilExpiry]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div onInputCapture={capture} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <ToolCard minHeight="min-h-[500px]">
         <ToolTextarea value={input} onChange={setInput} placeholder="Paste JWT token (eyJhbGciOiJIUzI1NiIs...)" />
         <ToolBar>
@@ -134,7 +151,7 @@ function JwtPanel({ initial }: ToolProps) {
         </ToolBar>
       </ToolCard>
 
-      <div className="space-y-4">
+      <div ref={cards} className="space-y-4">
         {result && 'error' in result ? (
           <ToolCard className="p-6"><p className="text-sm text-destructive">{result.error}</p></ToolCard>
         ) : result && 'header' in result ? (

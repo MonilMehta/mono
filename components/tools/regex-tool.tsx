@@ -1,4 +1,6 @@
 'use client';
+import { useLayoutEffect, useRef } from 'react';
+import { play, still, visible } from '@/components/motion';
 
 import { SplitPanes } from '@/components/bubble';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -41,6 +43,28 @@ export default function RegexTool() {
     }, 120);
     return () => { window.clearTimeout(start); stop(); };
   }, [pattern, flags, testStr]);
+
+  const pane = useRef<HTMLDivElement>(null);
+  const previous = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    if (!pattern) previous.current.clear();
+    if (!result || !pane.current) return;
+    const old = previous.current;
+    const ids = result.matches.slice(0, 30).map(m => m.index + ':' + m.match);
+    previous.current = new Set(ids);
+    if (still() || testStr.length > 32000) return;
+    let order = 0;
+    const marks = pane.current.getElementsByTagName('mark');
+    const animations = ids.map((id, i) => {
+      const mark = marks[i];
+      if (old.has(id) || !mark || !visible(mark, pane.current!)) return;
+      const color = getComputedStyle(mark).backgroundColor;
+      return play(mark, { backgroundColor: ['transparent', 'transparent'],
+        boxShadow: [`inset 0 0 ${color}`, `inset ${mark.offsetWidth}px 0 ${color}`] },
+        { duration: 260, delay: Math.min(order++ * 25, 190) });
+    });
+    return () => animations.forEach(a => a?.cancel());
+  }, [result, pattern, testStr]);
 
   const highlighted = useMemo(() => {
     if (!testStr || !matches.length) return testStr;
@@ -119,7 +143,7 @@ export default function RegexTool() {
               {pattern && !result ? 'Matching…' : truncated ? 'Showing the first 1,000 matches' : `${matches.length} match${matches.length !== 1 ? 'es' : ''}`}
             </span>
           </ToolBar>
-          <div className="p-6 text-sm font-mono whitespace-pre-wrap break-words overflow-auto flex-1">
+          <div ref={pane} className="p-6 text-sm font-mono whitespace-pre-wrap break-words overflow-auto flex-1">
             {testStr ? (
               matches.length > 0 ? highlighted : <HighlightedText text={testStr} query="" />
             ) : (

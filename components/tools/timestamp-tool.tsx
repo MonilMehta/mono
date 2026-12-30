@@ -1,4 +1,5 @@
 'use client';
+import { RollingDigits } from './rolling-digits';
 
 import { SplitPanes } from '@/components/bubble';
 import type { ToolProps } from '@/lib/paste-routing';
@@ -33,9 +34,16 @@ export default function TimestampTool({ initial }: ToolProps) {
   const [now, setNow] = useState<Date>();
 
   useEffect(() => {
-    setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
+    let id: number;
+    function sync() {
+      window.clearInterval(id);
+      if (document.hidden) return;
+      setNow(new Date());
+      id = window.setInterval(() => setNow(new Date()), 1000);
+    }
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', sync); };
   }, []);
 
   const unix = parseUnix(unixInput, unit);
@@ -47,7 +55,7 @@ export default function TimestampTool({ initial }: ToolProps) {
         {now ? <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-xs text-muted-foreground mb-1">Current time</p>
-            <p className="text-2xl font-semibold font-mono">{now.toLocaleTimeString()}</p>
+            <p className="text-2xl font-semibold font-mono"><RollingDigits value={now.toLocaleTimeString()} /></p>
             <p className="text-xs text-muted-foreground mt-2">{now.toLocaleDateString()} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
           </div>
           <div className="space-y-1">

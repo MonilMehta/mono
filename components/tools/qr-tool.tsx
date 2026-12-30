@@ -1,6 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { still } from '@/components/motion';
+import { bulkChange, printOrder } from '@/lib/qr-modules';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Download, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { EmptyState } from '@/components/tool-card';
@@ -16,6 +18,51 @@ export default function QrTool({ initial }: ToolProps) {
   // Match qrcode.react's numeric, alphanumeric and byte encodings at level M.
   const limit = /^\d+$/.test(text) ? 5596 : /^[A-Z0-9 $%*+.\/:-]+$/.test(text) ? 3391 : 2331;
   const valid = !!text.trim() && bytes <= limit;
+
+  const previous = useRef({ text, path: '', size: 0 });
+  useLayoutEffect(() => {
+    if (initial?.text) edit(initial.text);
+  }, [initial]);
+
+  useLayoutEffect(() => {
+    const node = svg.current;
+    const old = previous.current;
+    const size = node?.viewBox.baseVal.width ?? 0;
+    const path = node?.querySelector('path:last-of-type')?.getAttribute('d') ?? '';
+    previous.current = { text, size, path };
+    if (!node || !path || size > 105 || old.text.length > 5600 || still() || !bulkChange(old.text, text)) return;
+    const box = node.getBoundingClientRect();
+    if (!box.width || box.bottom <= 0 || box.top >= innerHeight) return;
+
+    const layer = document.createElement('canvas');
+    layer.width = layer.height = size;
+    const ctx = layer.getContext('2d');
+    if (!ctx) return;
+    ctx.fill(new Path2D(path));
+    const next = ctx.getImageData(0, 0, size, size).data;
+    ctx.clearRect(0, 0, size, size);
+    if (size === old.size) ctx.fill(new Path2D(old.path));
+    const rings = printOrder(next, ctx.getImageData(0, 0, size, size).data);
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, size, size);
+    layer.className = 'absolute inset-0 w-full h-full pointer-events-none';
+    layer.style.imageRendering = 'pixelated';
+    layer.setAttribute('aria-hidden', 'true');
+    node.after(layer);
+    const start = performance.now();
+    let index = 0, frame = 0;
+    const print = (now: number) => {
+      const end = Math.min(rings.length, Math.floor((now - start) / 420 * rings.length));
+      while (index < end) {
+        for (const i of rings[index++]) ctx.clearRect(i % size, Math.floor(i / size), 1, 1);
+      }
+      if (index < rings.length && !still()) frame = requestAnimationFrame(print);
+      else layer.remove();
+    };
+    frame = requestAnimationFrame(print);
+    return () => { cancelAnimationFrame(frame); layer.remove(); };
+  }, [text]);
 
   function edit(value: string) {
     setError('');
@@ -75,7 +122,7 @@ export default function QrTool({ initial }: ToolProps) {
         {error && <p className={styles.error} role="alert">{error}</p>}
       </div>
       <div className="flex min-h-72 items-center justify-center bg-secondary p-6">
-        {valid ? <div className="w-full max-w-80 overflow-hidden rounded-xl shadow-sm [&_svg]:h-auto [&_svg]:w-full">
+        {valid ? <div className="relative w-full max-w-80 overflow-hidden rounded-xl shadow-sm [&_svg]:h-auto [&_svg]:w-full">
           <QRCodeSVG ref={svg} value={text} level="M" size={size} title="QR code preview" marginSize={4} />
         </div> : <EmptyState className="!bg-transparent" icon={QrCode} title="QR code preview" description="Enter a link or text to generate a code." />}
       </div>

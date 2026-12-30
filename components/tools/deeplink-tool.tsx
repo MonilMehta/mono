@@ -1,7 +1,8 @@
 'use client';
 
 import { ChoiceGroup } from '@/components/choice-group';
-import { useMemo, useState } from 'react';
+import { play, visible } from '@/components/motion';
+import { useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { QrCode } from 'lucide-react';
 import type { ToolProps } from '@/lib/paste-routing';
 import { ToolCard } from '@/components/tool-card';
@@ -19,6 +20,43 @@ export default function DeeplinkTool({ openTool }: ToolProps) {
   const { links: urls, scheme, host: universalDomain, error } = buildDeepLinks(
     linkType, schemeInput, linkType === 'universal' ? domain : host, path, params,
   );
+
+  const output = useRef<HTMLDivElement>(null);
+  const changed = useRef('');
+  function change(part: string, set: (value: string) => void) {
+    return (value: string) => {
+      changed.current = part;
+      set(value);
+    };
+  }
+  useLayoutEffect(() => {
+    const part = changed.current;
+    changed.current = '';
+    if (!part) return;
+    const animations = Array.from(output.current!.querySelectorAll(`[data-part="${part}"]`), node => {
+      if (visible(node)) return play(node, {
+        backgroundColor: ['color-mix(in srgb, var(--primary) 18%, transparent)', 'transparent'],
+      }, { duration: 700, easing: 'ease-out' });
+    });
+    return () => animations.forEach(animation => animation?.cancel());
+  }, [schemeInput, host, domain, path, params, linkType]);
+
+  function linkText(url: string, custom: boolean) {
+    if (url.length > 4096 || params.length > 4096) return url;
+    const start = url.indexOf('://');
+    const prefix = custom ? '' : universalDomain + (linkType === 'expo-go' ? '/--' : '');
+    const route = url.slice(start + 3 + prefix.length);
+    const [, pathname, query, hash] = /^([^?#]*)([^#]*)(.*)$/.exec(route)!;
+    // Path can already contain a query before the params field appends to it.
+    const added = params.split('\n').filter(line => line.split('=', 1)[0].trim()).length;
+    let pathEnd = query.length;
+    for (let i = 0; i < added; i++) pathEnd = Math.max(0, query.lastIndexOf('&', pathEnd - 1));
+    return <>
+      <span data-part={custom ? 'scheme' : undefined}>{url.slice(0, start)}</span>://
+      {!custom && <><span data-part="host">{universalDomain}</span>{prefix.slice(universalDomain.length)}</>}
+      <span data-part="path">{pathname}{query.slice(0, pathEnd)}</span><span data-part="params">{query.slice(pathEnd)}</span><span data-part="path">{hash}</span>
+    </>;
+  }
 
   const expoConfig = useMemo(() => {
     return JSON.stringify({
@@ -90,20 +128,20 @@ export default function DeeplinkTool({ openTool }: ToolProps) {
           ))}
         </ChoiceGroup>
 
-        <Field label="Scheme" value={schemeInput} onChange={setScheme} placeholder="myapp" />
+        <Field label="Scheme" value={schemeInput} onChange={change('scheme', setScheme)} placeholder="myapp" />
         {linkType === 'expo-go' && (
-          <Field label="Dev server host" value={host} onChange={setHost} placeholder="127.0.0.1:8081" />
+          <Field label="Dev server host" value={host} onChange={change('host', setHost)} placeholder="127.0.0.1:8081" />
         )}
         {linkType === 'universal' && (
-          <Field label="Domain" value={domain} onChange={setUniversalDomain} placeholder="myapp.com" />
+          <Field label="Domain" value={domain} onChange={change('host', setUniversalDomain)} placeholder="myapp.com" />
         )}
-        <Field label="Path" value={path} onChange={setPath} placeholder="/profile" />
+        <Field label="Path" value={path} onChange={change('path', setPath)} placeholder="/profile" />
         <div>
           <label className="text-xs text-muted-foreground">Query params (key=value, one per line)</label>
           <textarea
             aria-label="Query params"
             value={params}
-            onChange={(e) => setParams(e.target.value)}
+            onChange={(e) => change('params', setParams)(e.target.value)}
             rows={4}
             className="w-full mt-1 px-3 py-2 rounded-lg bg-secondary font-mono text-sm focus:outline-none resize-none"
             placeholder="userId=123&#10;ref=email"
@@ -111,7 +149,7 @@ export default function DeeplinkTool({ openTool }: ToolProps) {
         </div>
       </ToolCard>
 
-      <div className="space-y-4">
+      <div ref={output} className="space-y-4">
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : <>
         {urls.map((item) => (
           <ToolCard minHeight="min-h-0" key={item.label} className="p-4">
@@ -122,7 +160,7 @@ export default function DeeplinkTool({ openTool }: ToolProps) {
                 <CopyButton text={item.url} size={14} />
               </div>
             </div>
-            <p className="text-sm font-mono break-all text-primary">{item.url}</p>
+            <p className="text-sm font-mono break-all text-primary">{linkText(item.url, item === urls.at(-1))}</p>
           </ToolCard>
         ))}
 

@@ -1,7 +1,8 @@
 'use client';
 
 import { SplitPanes } from '@/components/bubble';
-import { useMemo, useState } from 'react';
+import { play, still } from '@/components/motion';
+import { useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { Pipette, Shuffle } from 'lucide-react';
 import { ToolCard } from '@/components/tool-card';
 import { CopyButton } from '@/components/copy-button';
@@ -27,7 +28,47 @@ export default function ColorTool({ initial }: ToolProps) {
     rgbToHex(hslToRgb({ ...hsl, l: lightness }))
   )), [hsl]);
 
-  function selectHex(value: string) {
+  const swatch = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const lastPick = useRef(-Infinity);
+  const choice = useRef<{ hex: string; palette: string[]; delay: number; x?: number; y?: number }>(undefined);
+
+  useLayoutEffect(() => {
+    const old = choice.current;
+    choice.current = undefined;
+    const node = swatch.current;
+    if (!old || !node || still()) return;
+    const animations: Animation[] = [];
+    const box = node.getBoundingClientRect();
+    const layer = document.createElement('div');
+    if (box.width && box.top < innerHeight && box.bottom > 0) {
+      const x = Math.max(0, Math.min(box.width, old.x === undefined ? box.width / 2 : old.x - box.left));
+      const y = Math.max(0, Math.min(box.height, old.y === undefined ? box.height / 2 : old.y - box.top));
+      const radius = Math.hypot(Math.max(x, box.width - x), Math.max(y, box.height - y));
+      layer.className = 'absolute inset-0 pointer-events-none';
+      layer.setAttribute('aria-hidden', 'true');
+      layer.style.backgroundColor = hex;
+      node.prepend(layer);
+      const options = { duration: 420 - old.delay, delay: old.delay };
+      const base = play(node, { backgroundColor: [old.hex, old.hex] }, options);
+      const spread = play(layer, { clipPath: [0, radius].map(r => `circle(${r}px at ${x}px ${y}px)`) }, options);
+      if (base && spread) {
+        animations.push(base, spread);
+        spread.onfinish = spread.oncancel = () => layer.remove();
+      } else layer.remove();
+    }
+    strip.current?.querySelectorAll('button').forEach((button, i) => {
+      const rect = button.getBoundingClientRect();
+      if (!rect.width || rect.bottom <= 0 || rect.top >= innerHeight) return;
+      const tint = play(button, { backgroundColor: [old.palette[i], palette[i]] }, { delay: old.delay + i * 20, duration: 240 });
+      if (tint) animations.push(tint);
+    });
+    return () => { animations.forEach(a => a.cancel()); layer.remove(); };
+  }, [hex, palette]);
+
+  function selectHex(value: string, event?: React.MouseEvent, animate = true) {
+    if (animate && value !== hex) choice.current = { hex, palette, delay: event ? 0 : 90,
+      x: event?.detail ? event.clientX : undefined, y: event?.detail ? event.clientY : undefined };
     const rgb = hexToRgb(value);
     if (rgb) {
       setColor({ rgb, hsl: rgbToHsl(rgb) });
@@ -52,10 +93,10 @@ export default function ColorTool({ initial }: ToolProps) {
     setDraft(undefined);
   }
 
-  const randomize = () => {
+  const randomize = (event: React.MouseEvent) => {
     const values = new Uint8Array(3);
     crypto.getRandomValues(values);
-    selectHex(rgbToHex({ r: values[0], g: values[1], b: values[2] }));
+    selectHex(rgbToHex({ r: values[0], g: values[1], b: values[2] }), event);
   };
 
   const fields = { hex, rgb: rgbStr, hsl: hslStr };
@@ -71,7 +112,8 @@ export default function ColorTool({ initial }: ToolProps) {
     <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <ToolCard className="space-y-5 p-4 sm:p-6">
         <div
-          className="relative h-48 w-full overflow-hidden rounded-2xl border border-black/10 transition-colors"
+          ref={swatch}
+          className="relative h-48 w-full overflow-hidden rounded-2xl border border-black/10"
           style={{ backgroundColor: hex }}
         >
           <div
@@ -89,7 +131,12 @@ export default function ColorTool({ initial }: ToolProps) {
                 <input
                   type="color"
                   value={hex}
-                  onChange={(e) => selectHex(e.target.value)}
+                  onChange={e => {
+                    // A second input cancels the pending reveal during a picker drag.
+                    const now = performance.now();
+                    selectHex(e.target.value, undefined, now - lastPick.current > 120);
+                    lastPick.current = now;
+                  }}
                   className="absolute inset-0 cursor-pointer opacity-0"
                   aria-label="Pick a color"
                 />
@@ -138,12 +185,12 @@ export default function ColorTool({ initial }: ToolProps) {
             <p className="text-xs font-medium text-foreground">Tints & shades</p>
             <p className="text-[10px] text-muted-foreground">Click to select</p>
           </div>
-          <div className="grid h-12 grid-cols-7 overflow-hidden rounded-xl border border-border/50">
+          <div ref={strip} className="grid h-12 grid-cols-7 overflow-hidden rounded-xl border border-border/50">
             {palette.map((color) => (
               <button
                 key={color}
                 type="button"
-                onClick={() => selectHex(color)}
+                onClick={event => selectHex(color, event)}
                 className="relative transition-transform hover:z-10 hover:scale-110 focus:z-10 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-white/80"
                 style={{ backgroundColor: color }}
                 title={color}

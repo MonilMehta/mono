@@ -1,7 +1,9 @@
 'use client';
 
 import { ChoiceGroup } from '@/components/choice-group';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { countLabel } from '@/lib/svg-draw';
+import { play, still } from '@/components/motion';
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Lock, Unlock } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
 import { formatBytes } from '@/lib/json-utils';
@@ -139,11 +141,45 @@ function ImageEditor({ source: { image, file } }: { source: Source }) {
   const sourcePreview = tab === 'palette' || !!sizeError;
   const preview = sourcePreview ? original : output;
   const rendered = !sourcePreview && result?.blob.type.startsWith('image/') ? result.url : null;
+  const caption = `${sourcePreview ? 'Source' : 'Output'} · ${preview.width} × ${preview.height} px`;
+  const picture = useRef<HTMLImageElement>(null);
+  const bytes = useRef<HTMLSpanElement>(null);
+  const last = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (!result || last.current === result.url) return;
+    last.current = result.url;
+    const node = picture.current;
+    if (!node || sourcePreview || still() || preview.width * preview.height > 16_000_000 ||
+        image.naturalWidth * image.naturalHeight > 16_000_000) return;
+    const box = node.getBoundingClientRect();
+    if (!box.width || box.top >= innerHeight || box.bottom <= 0) return;
+    const count = () => countLabel(bytes.current, 450,
+      p => `${caption} · ${formatBytes(Math.round(file.size + (result.blob.size - file.size) * p))}`);
+    if (!rendered) return count();
+
+    const layer = image.cloneNode() as HTMLImageElement;
+    layer.style.cssText = node.style.cssText;
+    layer.className = 'absolute pointer-events-none';
+    layer.setAttribute('aria-hidden', 'true');
+    layer.style.objectFit = mode === 'stretch' ? 'fill' : mode;
+    node.after(layer);
+    let wipe: Animation | undefined;
+    let stop: (() => void) | undefined;
+    node.decode().then(() => {
+      if (!layer.isConnected || still()) return layer.remove();
+      wipe = play(layer, { clipPath: ['inset(0 0 0 0%)', 'inset(0 0 0 100%)'] }, { duration: 450, easing: 'ease-in-out' });
+      if (wipe) wipe.onfinish = wipe.oncancel = () => layer.remove();
+      else layer.remove();
+      stop = count();
+    }, () => layer.remove());
+    return () => { wipe?.cancel(); layer.remove(); stop?.(); };
+  }, [result, caption, sourcePreview, rendered, image, file.size, mode, preview.width, preview.height]);
+
   return <div className={styles.panel}>
     <div className={styles.split}>
       <figure className={styles.preview}>
-        <div className={styles.previewStage}>
-          <img alt={`Preview of ${file.name}`} src={rendered ?? image.src}
+        <div className={`relative ${styles.previewStage}`}>
+          <img ref={picture} alt={`Preview of ${file.name}`} src={rendered ?? image.src}
             style={{
               width: `min(100cqw, ${preview.width}px, ${100 * preview.width / preview.height}cqh)`,
               aspectRatio: `${preview.width} / ${preview.height}`,
@@ -151,9 +187,8 @@ function ImageEditor({ source: { image, file } }: { source: Source }) {
               background: !sourcePreview && (format === 'jpg' || format === 'bmp') ? 'white' : undefined,
             }} />
         </div>
-        <figcaption className={styles.mono}>
-          {sourcePreview ? 'Source' : 'Output'} · {preview.width} × {preview.height} px
-          {!sourcePreview && result && ` · ${formatBytes(result.blob.size)}`}
+        <figcaption className={`relative ${styles.mono}`}>
+          <span ref={bytes}>{caption}{!sourcePreview && result && ` · ${formatBytes(result.blob.size)}`}</span>
         </figcaption>
       </figure>
       <div className={styles.settings}>
