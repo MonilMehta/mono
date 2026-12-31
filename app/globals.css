@@ -546,7 +546,7 @@
 .cm-panel :is(input,button) { background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: 0; }
 
 /* While dividing, one surface and one outline stand in for both panes. */
-[data-dividing] { position: relative; align-content: start; grid-auto-rows: max-content; background: var(--card); }
+[data-dividing] { isolation: isolate; position: relative; align-content: start; grid-auto-rows: max-content; background: var(--card); }
 [data-dividing] > :is(div,section) {
   background: transparent !important;
   border-color: transparent !important;
@@ -555,6 +555,7 @@
 }
 :has(> svg[data-bubble]) > .surface-panel { transition: none; }
 [data-dividing] > svg {
+  z-index: -1;
   position: absolute;
   inset: 0;
   width: 100%;
