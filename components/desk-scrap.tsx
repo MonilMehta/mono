@@ -7,10 +7,6 @@ import { compareJson } from '@/lib/json-compare';
 import { getTool } from '@/lib/tools-registry';
 import { still } from './motion';
 
-const WORDS: Partial<Record<Scrap['tool'], string>> = { curl: 'CURL', base64: 'TOKEN', timestamp: 'TIME', markdown: 'TEXT', image: 'IMAGE' };
-/** What the squares spell when this lands on the mat. */
-export const scrapWord = ({ tool, compare }: Pick<Scrap, 'tool' | 'compare'>) => compare !== undefined ? 'DIFF' : WORDS[tool] ?? tool.slice(0, 5).toUpperCase();
-
 export function scrapTitle(scrap: Scrap) {
   if (scrap.id === CLOCK_ID) return 'Unix time';
   if (scrap.tool === 'github') return 'Pull requests';
@@ -96,7 +92,7 @@ export function ScrapPaper({ scrap, now, note, children }: { scrap: Scrap; now: 
   return <article className="task-paper scrap-paper" style={{ height: scrapHeight(scrap) }}>
     <div className="scrap-heading">
       <ScrapIcon scrap={scrap} size={14} /><span>{scrapTitle(scrap)}</span>
-      {scrap.id !== CLOCK_ID && <small title={scrap.unsaved === 'secret' ? 'This looks like it holds a password or token, so Mono forgets it when you reload.' : scrap.unsaved ? 'This browser’s storage is full or switched off, so this is gone when you reload.' : undefined}>{note ?? (scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now))}</small>}
+      {scrap.id === CLOCK_ID ? <small role="status">{note}</small> : <small title={scrap.unsaved === 'secret' ? 'This looks like it holds a password or token, so Mono forgets it when you reload.' : scrap.unsaved ? 'This browser’s storage is full or switched off, so this is gone when you reload.' : undefined}>{note ?? (scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now))}</small>}
     </div>
     {children ?? <Content scrap={scrap} />}
   </article>;

@@ -3,17 +3,16 @@
 import { useLeavingRow } from './row-motion';
 import { ChoiceGroup } from '@/components/choice-group';
 import { animate, AnimatePresence, motion, type PanInfo, useMotionTemplate, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
-import { Archive, ArrowUp, Braces, LayoutGrid, List, CheckCircle2, Circle, ExternalLink, FileText, GitPullRequest, ImagePlus, Link2, Pin, Plus, PenTool, RefreshCw, RotateCcw, Search, Sparkles, Terminal, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Archive, ArrowUp, Braces, LayoutGrid, List, CheckCircle2, Circle, ExternalLink, FileText, GitPullRequest, ImagePlus, Link2, Pin, Plus, PenTool, RefreshCw, RotateCcw, Search, Terminal, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GitHubInbox, GitHubPage, type useGitHubInbox } from './github-inbox';
 import { mergeMatches, pullGroups, taskStates, type Match } from '@/lib/github-inbox';
 import { TaskEditor } from './task-editor';
 import { detectText, routeFile, type ToolInput, type ToolProps } from '@/lib/paste-routing';
 import type { ToolId } from '@/lib/tools-registry';
-import { ago, CLOCK_ID, dayCounts, freeSpot, isFixture, PULLS_ID, scrapHeight, snap, SCRAP_WIDTH, SQUARE, type Rect, type Scrap } from '@/lib/desk';
+import { ago, CLOCK_ID, freeSpot, isFixture, PULLS_ID, scrapHeight, snap, SCRAP_WIDTH, SQUARE, type Rect, type Scrap } from '@/lib/desk';
 import { changeScrap, keepWork, removeScraps, restoreScraps, useDesk } from '@/lib/desk-store';
-import { MatField, weeksShown, type Glow, type MatFieldHandle } from './mat-field';
-import { growInto, ScrapIcon, scrapLine, ScrapPaper, scrapTitle, scrapWord } from './desk-scrap';
+import { growInto, ScrapIcon, scrapLine, ScrapPaper, scrapTitle } from './desk-scrap';
 import { Pulls, pullsNote } from './desk-pulls';
 import { MatShelf } from './mat-shelf';
 import { createPortal } from 'react-dom';
@@ -63,10 +62,6 @@ type DragPreview = {
   scrap?: Scrap;
 };
 
-const GLOWS: Record<Glow, { next: Glow; label: string }> = {
-  color: { next: 'soft', label: 'Color' }, soft: { next: 'off', label: 'Soft' }, off: { next: 'color', label: 'Off' },
-};
-const dayLabel = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 const DB_NAME = 'mono-home';
 const STORE_NAME = 'todos';
 const SYNC_CHANNEL_NAME = `${DB_NAME}-sync`;
@@ -272,12 +267,12 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   const completeRef = useRef<HTMLButtonElement>(null);
   const basketRef = useRef<HTMLButtonElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
-  const [boardSize, setBoardSize] = useState({ width: 0, height: 0, compact: false });
+  const [boardSize, setBoardSize] = useState({ width: 0, height: 0 });
   const boardWidth = boardSize.width;
-  const field = useRef<MatFieldHandle>(null);
-  const { scraps, days: opened, ready: deskReady } = useDesk();
-  const [glow, setGlow] = useState<Glow>('color');
-  const [day, setDay] = useState<{ date: Date; count: number } | null>(null);
+  const pointerRef = useRef<{ x: number; y: number } | undefined>(undefined);
+  const markRef = useRef<HTMLDivElement>(null);
+  const { scraps, ready: deskReady } = useDesk();
+  const [copied, setCopied] = useState(false);
   const [cleared, setCleared] = useState<Scrap[]>([]);
   const [composerOpen, setComposerOpen] = useState(false);
   const newTaskRef = useRef<HTMLButtonElement>(null);
@@ -292,6 +287,11 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     const timer = setTimeout(() => setCleared([]), 10_000);
     return () => clearTimeout(timer);
   }, [cleared]);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const query = cardQuery.trim().toLowerCase();
   const leave = useLeavingRow();
   const showList = view === 'list' || Boolean(query);
@@ -378,8 +378,6 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     try {
       const preference = localStorage.getItem('mono-task-view');
       if (preference === 'list' || (!preference && matchMedia('(max-width: 639px)').matches)) setView('list');
-      const saved = localStorage.getItem('mono-glow');
-      if (saved === 'soft' || saved === 'off') setGlow(saved);
     } catch { /* Use the default board if storage is unavailable. */ }
   }, []);
 
@@ -392,16 +390,14 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   useEffect(() => {
     const board = boardRef.current;
     if (!board) return;
-    const scroller = board.parentElement!;
     const measure = () => {
       // Read now: on a phone the board may already be gone when React applies this.
-      const next = { width: board.clientWidth, height: board.clientHeight, compact: scroller.clientWidth < 560 };
+      const next = { width: board.clientWidth, height: board.clientHeight };
       if (!board.isConnected) return;
       setBoardSize(previous => Object.entries(next).every(([key, value]) => previous[key as keyof typeof next] === value) ? previous : next);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(board);
-    observer.observe(scroller);
     measure();
     return () => observer.disconnect();
   }, [showList, isInbox]);
@@ -449,7 +445,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     return () => window.removeEventListener('paste', handlePaste);
   });
 
-  function dropWork(tool: ToolId, { text = '', name }: ToolInput, at = field.current?.pointer()) {
+  function dropWork(tool: ToolId, { text = '', name }: ToolInput, at = pointerRef.current) {
     const id = crypto.randomUUID();
     const height = scrapHeight({ tool });
     landingRef.current = arrivingIdRef.current = id;
@@ -485,18 +481,16 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
 
   const undoClear = <button className="undo-clear" onClick={() => { restoreScraps(cleared); setCleared([]); }}>Undo</button>;
 
-  function changeGlow() {
-    const { next } = GLOWS[glow];
-    setGlow(next);
-    try { localStorage.setItem('mono-glow', next); } catch { /* Session only. */ }
+  /** Marks the width of the card in the hand on the ruler. */
+  function measureCard(left?: number, width = 0) {
+    const mark = markRef.current;
+    if (!mark) return;
+    mark.toggleAttribute('data-on', left !== undefined);
+    if (left === undefined) return;
+    mark.style.width = `${width}px`;
+    mark.style.transform = `translateX(${Math.max(28, Math.min(boardWidth - 28 - width, left))}px)`;
+    mark.firstElementChild!.textContent = `${Math.round(width / SQUARE)} wide`;
   }
-
-  const waveFrom = (id: string, strength?: number) => {
-    const board = boardRef.current, card = dragProxyRefs.current.get(id)?.parentElement;
-    if (!board || !card) return;
-    const mat = board.getBoundingClientRect(), box = card.getBoundingClientRect();
-    field.current?.wave(box.left - mat.left + box.width / 2, box.top - mat.top + box.height / 2, strength);
-  };
 
   function setAttachment(file: File) {
     setPendingImage(file);
@@ -543,7 +537,6 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     // The free place for it may be further down the mat.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       dragProxyRefs.current.get(id)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
-      if (withMotion) waveFrom(id);
     }));
   }
 
@@ -583,8 +576,6 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   }
 
   function completeArtifacts(ids: string[]) {
-    waveFrom(ids[0]);
-    field.current?.spell('DONE');
     commitArtifacts((current) => current.map((artifact) => ids.includes(artifact.id) ? { ...artifact, archived: false, completed: true, completedAt: Date.now() } : artifact));
     setDiscardingId(undefined);
     setDraggingId(undefined);
@@ -699,7 +690,6 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   }
 
   function settleCard(position: { x: number; y: number }, velocity: PanInfo['velocity'], session: number) {
-    const dragPreviewId = dragPreview?.id ?? '';
     void Promise.all([
       animate(previewX, position.x, reducedMotion ? { duration: 0 } : { ...CARD_SPRING, velocity: velocity.x }),
       animate(previewY, position.y, reducedMotion ? { duration: 0 } : { ...CARD_SPRING, velocity: velocity.y }),
@@ -708,7 +698,6 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     ]).then(() => {
       if (session !== dragSessionRef.current) return;
       setDraggingId(undefined); setDragPreview(undefined);
-      waveFrom(dragPreviewId, .5);
     });
   }
 
@@ -719,11 +708,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     setDropTarget(destination);
     setStackTargetId(undefined); setDiscardingId(preview.id);
     void animate(previewTilt, 0, reducedMotion ? { duration: 0 } : CARD_SPRING);
-    field.current?.hold(null);
-    if (destination === 'completed') {
-      waveFrom(preview.id);
-      field.current?.spell('DONE');
-    }
+    measureCard();
     const { scrap } = preview;
     if (scrap) {
       if (destination === 'basket') {
@@ -764,8 +749,8 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     const target = cardTargetAt(info.point, dragPreview?.id);
     const board = boardRef.current;
     if (board && dragPreview) {
-      const bounds = board.getBoundingClientRect();
-      field.current?.hold(target ? null : { left: position.x - bounds.left - board.clientLeft, top: position.y - bounds.top - board.clientTop, width: dragPreview.width, height: dragPreview.height });
+      if (target) measureCard();
+      else measureCard(position.x - board.getBoundingClientRect().left - board.clientLeft, dragPreview.width);
     }
     setDropTarget(target);
     if (!reducedMotion && target !== dropTarget) {
@@ -779,7 +764,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     if (!dragPreview) return;
     const session = dragSessionRef.current;
     setStackTargetId(undefined);
-    field.current?.hold(null);
+    measureCard();
     const destination = cardTargetAt(info.point, dragPreview.id);
     if (destination) {
       putAwayCard(dragPreview, destination);
@@ -837,9 +822,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   ]);
   const focusGroups = activeGroups.filter((group) => (group[0].priority ?? 'p2') === 'p0').slice(0, FOCUS_LIMIT);
   // Leave room for the Today row only when it holds a task. Positions stay relative to the wall.
-  // The clock and day squares take the top of the mat. Everything below stays on the 22px grid.
-  const lift = SQUARE * (boardSize.compact ? 5 : 8);
-  const boardContentTop = lift + SQUARE * (focusGroups.length ? 6 : 2);
+  const boardContentTop = SQUARE * (focusGroups.length ? 6 : 2);
   const focusedIds = new Set(focusGroups.flatMap((group) => group.map((artifact) => artifact.id)));
   const wallItems = activeGroups.filter((group) => !focusedIds.has(group[0].id)).map((group) => group[0]);
   const boardItems = [...focusGroups.map((group) => group[0]), ...wallItems];
@@ -862,8 +845,6 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   const boardHeight = Math.max(320,
     ...wallItems.map((item, index) => boardContentTop + boardPlacement(index, boardWidth, item.boardPosition).top + taskCardHeight(item.kind ?? 'note') + 56),
     ...placedScraps.map(scrap => boardContentTop + boardPlacement(0, boardWidth, scrap.boardPosition).top + scrapHeight(scrap) + 56));
-  const days = useMemo(() => dayCounts(artifacts, opened), [artifacts, opened]);
-  const weeks = weeksShown(boardWidth, boardSize.compact);
   const pinnedCount = boardItems.length + loose.filter(scrap => scrap.pinned).length;
   const looseScraps = loose.filter(scrap => !scrap.pinned);
   const matchingScraps = loose.filter(scrap => !query || `${scrapTitle(scrap)} ${scrap.tool} ${scrap.text.slice(0, 20_000)}`.toLowerCase().includes(query))
@@ -879,10 +860,8 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   const recent = [...scraps.filter(scrap => scrap.id === PULLS_ID && 'pull requests github'.includes(query)), ...matchingScraps];
   const paper = (scrap: Scrap) => scrap.tool === 'github'
     ? <ScrapPaper scrap={scrap} now={now} note={pullsNote(inbox, now)}><Pulls connected={connected} groups={pulls} connect={() => navigate('github')} /></ScrapPaper>
-    : <ScrapPaper scrap={scrap} now={now} />;
+    : <ScrapPaper scrap={scrap} now={now} note={scrap.id === CLOCK_ID && copied ? 'Copied' : undefined} />;
   const composing = showList || composerOpen || Boolean(draft) || Boolean(pendingImage);
-  const onDay = useCallback((next: { date: Date; count: number } | null) => setDay(previous =>
-    previous?.date.getTime() === next?.date.getTime() ? previous : next), []);
 
   useEffect(() => {
     if (isInbox || showList || !isReady || !deskReady || !boardWidth || !scrapsToPlace || tasksUnplaced) return;
@@ -905,11 +884,9 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     const id = landingRef.current, scrap = scraps.find(item => item.id === id);
     if (!id || !scrap || (!showList && !scrap.boardPosition)) return;
     landingRef.current = undefined;
-    field.current?.spell(scrapWord(scrap));
     requestAnimationFrame(() => {
       // Enter opens what was just pasted.
       dragProxyRefs.current.get(id)?.focus();
-      waveFrom(id, 1.1);
     });
   });
 
@@ -1038,19 +1015,21 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
           </div>
         ) : (
           <div className="task-board-scroll">
-            <div ref={boardRef} className="cutting-mat" style={{ height: boardHeight }} aria-label="Task board">
-              <MatField ref={field} width={boardWidth} height={boardSize.height} compact={boardSize.compact} glow={glow} days={days} onDay={onDay} />
+            <div ref={boardRef} className="cutting-mat" style={{ height: boardHeight }} aria-label="Task board"
+              onPointerMove={event => { const box = event.currentTarget.getBoundingClientRect(); pointerRef.current = { x: event.clientX - box.left, y: event.clientY - box.top }; }}
+              onPointerLeave={() => { pointerRef.current = undefined; }}>
+              <div className="mat-print" aria-hidden="true">{Array.from({ length: Math.floor((boardSize.height - 52) / 110) }, (_, index) => <span key={index}>{(index + 1) * 5}</span>)}</div>
               <div className="mat-heading">
                 <span>{pinnedCount} pinned, {looseScraps.length} loose {looseScraps.length > 0 && <button key="clear" onClick={() => clearScraps(looseScraps)}>Clear loose</button>}
                   {cleared.length > 0 && undoClear}</span>
-                <span>{day ? `${dayLabel.format(day.date)}: ${day.count === 0 ? 'nothing' : day.count === 1 ? '1 thing' : `${day.count} things`}` : weeks > 0 && `Last ${weeks} weeks, one square a day`}</span>
               </div>
               <div className="mat-ruler" aria-hidden="true">{Array.from({ length: Math.ceil((boardWidth - 56) / 110) }, (_, index) => <span key={index}>{index * 5}</span>)}</div>
-              <div className="mat-focus-heading" style={{ top: lift + 59 }}><h2>Today <span>P0</span></h2><span className="mat-slots" title="Pin up to three P0 tasks to Today">
+              <div ref={markRef} className="mat-mark" aria-hidden="true"><b /></div>
+              <div className="mat-focus-heading"><h2>Today <span>P0</span></h2><span className="mat-slots" title="Pin up to three P0 tasks to Today">
                 {Array.from({ length: FOCUS_LIMIT }, (_, i) => <i key={i} data-filled={i < focusGroups.length} />)}
                 {focusGroups.length} / {FOCUS_LIMIT}
               </span></div>
-              <div className="mat-focus-divider" style={{ top: boardContentTop + 36 }} aria-hidden="true" />
+              <div className="mat-focus-divider" style={{ top: boardContentTop + 30 }} aria-hidden="true" />
               <AnimatePresence>
                 {boardItems.map((item, index) => {
                   const kind = item.kind ?? 'note';
@@ -1066,7 +1045,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
                   const width = focused ? focusCardWidth : BOARD_CARD_WIDTH;
                   const height = focused ? FOCUS_CARD_HEIGHT : taskCardHeight(kind);
                   const wallPosition = boardPlacement(Math.max(0, index - focusGroups.length), boardWidth, item.boardPosition);
-                  const position = focused ? { left: 28 + focusIndex * (focusCardWidth + 16), top: lift + 82 } : { left: wallPosition.left, top: wallPosition.top + boardContentTop };
+                  const position = focused ? { left: 28 + focusIndex * (focusCardWidth + 16), top: 82 } : { left: wallPosition.left, top: wallPosition.top + boardContentTop };
                   const stackTarget = stackTargetId === item.id;
                   const preview: DragPreview = { id: item.id, kind, label, meta, text, image: item.imageUrl, imageAlt: item.text, angle, priority, memberIds, height, width, focused };
                   return <motion.div key={item.id} layout="position" transition={reducedMotion || instantMoveRef.current || draggingId === item.id ? { duration: 0 } : CARD_SPRING} className={`board-task ${focused ? 'is-focused' : ''} ${stackTarget ? 'is-stack-target' : ''}`} data-task-id={item.id} style={{ left: position.left, top: position.top, width, height, zIndex: item.boardLayer ?? index + 2, opacity: draggingId === item.id ? 0 : 1 }}>
@@ -1134,7 +1113,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
                     onClick={event => {
                       if (event.detail !== 0 && movedCard.current) return;
                       if (!isClock) return openScrap(scrap, event.currentTarget.parentElement);
-                      void navigator.clipboard.writeText(String(Math.floor(Date.now() / 1000))).then(() => field.current?.spell('COPIED'), () => {});
+                      void navigator.clipboard.writeText(String(Math.floor(Date.now() / 1000))).then(() => setCopied(true), () => {});
                     }}
                     drag dragSnapToOrigin dragMomentum={false} dragElastic={0}
                     onKeyDown={event => {
@@ -1157,7 +1136,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
                     {isClock ? <button onClick={() => openTool('timestamp', {})} aria-label="Open Timestamp" title="Open Timestamp"><ExternalLink size={14} /></button> : <>
                       {isPulls && connected && <button onClick={() => void inbox.fetchItems()} disabled={inbox.loading} aria-label="Refresh pull requests" title="Refresh"><RefreshCw size={14} /></button>}
                       <button className="delete-task" onClick={() => clearScraps([scrap])} aria-label={`Remove ${title}`} title="Remove"><Trash2 size={15} /></button>
-                      {!scrap.unsaved && !isPulls && <button aria-pressed={Boolean(scrap.pinned)} onClick={() => { changeScrap(scrap.id, { pinned: !scrap.pinned, autoWidth: undefined }); if (!scrap.pinned) waveFrom(scrap.id, .7); }}
+                      {!scrap.unsaved && !isPulls && <button aria-pressed={Boolean(scrap.pinned)} onClick={() => { changeScrap(scrap.id, { pinned: !scrap.pinned, autoWidth: undefined }); }}
                         aria-label={scrap.pinned ? `Unpin ${title}` : `Pin ${title}`} title={scrap.pinned ? 'Unpin' : 'Pin to keep. Loose work clears after a week.'}><Pin size={15} fill={scrap.pinned ? 'currentColor' : 'none'} /></button>}
                     </>}
                   </div>
@@ -1197,7 +1176,6 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
           </button>
           {showList && <button className="task-quiet-button" onClick={() => setDrawerView('trash')} aria-label="Open Trash"><Trash2 size={15} />Trash<span className="task-count">{trash.length}</span></button>}
         </footer>
-        {!showList && <button className="mat-glow" onClick={changeGlow} aria-label={`Glow: ${GLOWS[glow].label}`} title="Change how the squares react"><Sparkles size={15} /><span>{GLOWS[glow].label}</span></button>}
         {!showList && (
           <motion.button ref={basketRef} onClick={() => setDrawerView('trash')} initial={false}
             data-expanded={basketActive || !!shred} className={`task-waste-bin ${basketActive ? 'is-active' : ''}`} title="Open Trash to restore deleted tasks"

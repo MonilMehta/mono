@@ -1,17 +1,16 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { cleared, CLOCK_ID, dayKey, keepScrap, looksSecret, newId, PULLS_ID, replaced, SCRAP_MAX_CHARS, tidyScraps, type Scrap } from './desk';
+import { cleared, CLOCK_ID, keepScrap, looksSecret, newId, PULLS_ID, replaced, SCRAP_MAX_CHARS, tidyScraps, type Scrap } from './desk';
 import type { ToolInput } from './paste-routing';
 import type { ToolId } from './tools-registry';
 
 // Kept apart from the task database, so tasks never depend on it.
 const DB_NAME = 'mono-desk';
 const STORE = 'scraps';
-const DAYS_KEY = 'mono-days';
 const CLOCK: Scrap = { id: CLOCK_ID, tool: 'timestamp', text: '', createdAt: 0, usedAt: 0 };
-type State = { ready: boolean; scraps: Scrap[]; days: Record<string, number> };
-const EMPTY: State = { ready: false, scraps: [], days: {} };
+type State = { ready: boolean; scraps: Scrap[] };
+const EMPTY: State = { ready: false, scraps: [] };
 
 let state = EMPTY;
 let loading: Promise<void> | undefined;
@@ -43,14 +42,6 @@ async function readSaved() {
   });
 }
 
-function readDays(): Record<string, number> {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(DAYS_KEY) ?? '{}');
-    if (!saved || typeof saved !== 'object') return {};
-    return Object.fromEntries(Object.entries(saved).filter(([day, count]) => /^\d{4}-\d\d-\d\d$/.test(day) && Number.isSafeInteger(count) && count > 0));
-  } catch { return {}; }
-}
-
 function load() {
   return loading ??= (async () => {
     let saved: Scrap[] = [];
@@ -67,12 +58,12 @@ function load() {
           if (at !== revision) continue;
           // Unsaved scraps belong to this tab alone, and stand in for an older saved copy.
           const own = state.scraps.filter(item => item.unsaved);
-          publish({ scraps: withClock([...latest.filter(item => !own.some(other => other.id === item.id)), ...own]), days: readDays() });
+          publish({ scraps: withClock([...latest.filter(item => !own.some(other => other.id === item.id)), ...own]) });
         }
       };
     } catch { /* Without storage, the mat still works until reload. */ }
     const scraps = withClock(tidyScraps(saved, Date.now()));
-    publish({ ready: true, scraps, days: readDays() });
+    publish({ ready: true, scraps });
     write(saved, scraps);
   })();
 }
@@ -116,21 +107,8 @@ export async function keepWork({ id = newId(), text = '', ...work }: Work) {
   if (!text.trim() || text.length + (work.compare?.length ?? 0) > SCRAP_MAX_CHARS) return;
   await load();
   const now = Date.now(), unsaved = looksSecret(text) || looksSecret(work.compare ?? '') ? 'secret' as const : undefined;
-  let isNew = false;
-  commit(current => {
-    const next = keepScrap(current, { id, text, ...work, unsaved, createdAt: now, usedAt: now });
-    isNew = next.isNew;
-    return tidyScraps(next.list, now);
-  });
-  if (isNew) countDay();
+  commit(current => tidyScraps(keepScrap(current, { id, text, ...work, unsaved, createdAt: now, usedAt: now }), now));
   return id;
-}
-
-function countDay() {
-  const today = dayKey(Date.now()), oldest = dayKey(Date.now() - 400 * 864e5), days = readDays();
-  const next = Object.fromEntries(Object.entries({ ...days, [today]: (days[today] ?? 0) + 1 }).filter(([day]) => day >= oldest));
-  try { localStorage.setItem(DAYS_KEY, JSON.stringify(next)); } catch { /* Counted until reload. */ }
-  publish({ days: next });
 }
 
 export function changeScrap(id: string, change: Partial<Pick<Scrap, 'boardPosition' | 'boardLayer' | 'autoWidth' | 'pinned'>>) {

@@ -94,7 +94,7 @@ export function keepScrap(list: readonly Scrap[], next: Scrap) {
     pinned: twins.some(item => item.pinned) || undefined,
     boardLayer: next.boardLayer ?? old?.boardLayer,
   };
-  return { list: [...list.filter(item => !twins.includes(item)), kept], isNew: !twins.length };
+  return [...list.filter(item => !twins.includes(item)), kept];
 }
 
 /** Loose scraps clear themselves after a week. The clock, pull requests and pinned scraps stay. */
@@ -123,17 +123,6 @@ export const snap = (value: number, origin: number) => origin + Math.round((valu
 export function dayKey(time: number | Date) {
   const date = new Date(time);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-/** Tasks added, tasks finished and new work opened, per day. Counts only, never content. */
-export function dayCounts(tasks: readonly { createdAt: number; completed?: boolean; completedAt?: number }[], opened: Readonly<Record<string, number>>) {
-  const days = new Map(Object.entries(opened));
-  const add = (time: number) => days.set(dayKey(time), (days.get(dayKey(time)) ?? 0) + 1);
-  for (const task of tasks) {
-    add(task.createdAt);
-    if (task.completed && task.completedAt) add(task.completedAt);
-  }
-  return days;
 }
 
 export function ago(time: number, now: number) {
