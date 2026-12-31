@@ -1,7 +1,6 @@
 import type { ToolId } from './tools-registry';
-import type { BoardPosition } from './task-board';
 
-/** Recent work left loose on the mat. Pinning one turns it into a task. */
+/** Recent work on the Desk. */
 export type Scrap = {
   id: string;
   tool: ToolId | 'github';
@@ -15,25 +14,13 @@ export type Scrap = {
   unsaved?: 'secret' | 'failed';
   /** Kept until removed, instead of clearing after a week. */
   pinned?: boolean;
-  boardPosition?: BoardPosition;
-  /** Board width when Mono chose the spot. Unset once someone moves it. */
-  autoWidth?: number;
-  boardLayer?: number;
 };
-export type Rect = { left: number; top: number; width: number; height: number };
 
-export const CLOCK_ID = 'clock';
-/** Pull requests from the connected account. The card holds no GitHub data, only its place on the mat. */
+/** Pull requests from the connected account. The card holds no GitHub data, only its place on the Desk. */
 export const PULLS_ID = 'pulls';
-export const isFixture = ({ id }: Pick<Scrap, 'id'>) => id === CLOCK_ID || id === PULLS_ID;
-export const SCRAP_WIDTH = 242;
 export const SCRAP_LIMIT = 30;
 export const SCRAP_MAX_CHARS = 256 * 1024;
 export const SCRAP_LIFETIME = 7 * 864e5;
-export const SQUARE = 22;
-
-const HEIGHTS: Partial<Record<Scrap['tool'], number>> = { github: 198, json: 198, base64: 132, svg: 198, timestamp: 110, url: 110, color: 132, markdown: 154, log: 154 };
-export const scrapHeight = ({ tool, compare }: Pick<Scrap, 'tool' | 'compare'>) => compare !== undefined ? 154 : HEIGHTS[tool] ?? 132;
 
 /** Plain http pages have no crypto.randomUUID. */
 export const newId = () => crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -82,42 +69,23 @@ export function replaced(before: string, after: string) {
 const sameWork = (a: Scrap, b: Scrap) => a.tool === b.tool && a.text.length < SCRAP_MAX_CHARS
   && essence(a.text) === essence(b.text) && essence(a.compare) === essence(b.compare);
 
-/** Adds or refreshes a scrap. The same work keeps its place on the mat instead of piling up. */
+/** Adds or refreshes a scrap. The same work is kept once instead of piling up. */
 export function keepScrap(list: readonly Scrap[], next: Scrap) {
-  const twins = list.filter(item => !isFixture(item) && (item.id === next.id || sameWork(item, next)));
-  const old = twins.find(item => item.id === next.id) ?? twins[0];
+  const twins = list.filter(item => item.id !== PULLS_ID && (item.id === next.id || sameWork(item, next)));
   const kept: Scrap = {
     ...next,
     createdAt: Math.min(next.createdAt, ...twins.map(item => item.createdAt)),
-    boardPosition: next.boardPosition ?? old?.boardPosition,
-    autoWidth: next.boardPosition ? undefined : old?.autoWidth,
     pinned: twins.some(item => item.pinned) || undefined,
-    boardLayer: next.boardLayer ?? old?.boardLayer,
   };
   return [...list.filter(item => !twins.includes(item)), kept];
 }
 
-/** Loose scraps clear themselves after a week. The clock, pull requests and pinned scraps stay. */
+/** Loose scraps clear themselves after a week. Pull requests and pinned scraps stay. */
 export function tidyScraps(list: readonly Scrap[], now: number) {
-  const recent = list.filter(item => !isFixture(item) && !item.pinned && now - item.usedAt < SCRAP_LIFETIME)
+  const recent = list.filter(item => item.id !== PULLS_ID && !item.pinned && now - item.usedAt < SCRAP_LIFETIME)
     .sort((a, b) => b.usedAt - a.usedAt).slice(0, SCRAP_LIMIT);
-  return list.filter(item => isFixture(item) || item.pinned || recent.includes(item));
+  return list.filter(item => item.id === PULLS_ID || item.pinned || recent.includes(item));
 }
-
-/** The first gap on the mat, reading left to right, on the 22px squares. */
-export function freeSpot(taken: readonly Rect[], width: number, size: { width: number; height: number }) {
-  const columns = Math.max(1, Math.floor((width - 56 - size.width) / SQUARE) + 1);
-  const lowest = Math.max(52, ...taken.map(other => other.top + other.height + 16));
-  for (let top = 52; top < lowest; top += SQUARE) for (let column = 0; column < columns; column++) {
-    const left = 28 + column * SQUARE;
-    // Cards are slightly tilted, so they need more room above and below than beside each other.
-    if (!taken.some(other => left < other.left + other.width + 8 && other.left < left + size.width + 8
-      && top < other.top + other.height + 16 && other.top < top + size.height + 16)) return { left, top };
-  }
-  return { left: 28, top: 52 + Math.ceil((lowest - 52) / SQUARE) * SQUARE };
-}
-
-export const snap = (value: number, origin: number) => origin + Math.round((value - origin) / SQUARE) * SQUARE;
 
 /** Local calendar day, never UTC. */
 export function dayKey(time: number | Date) {

@@ -60,7 +60,7 @@ export default function ImageTool({ initial }: ToolProps) {
   }, [pending]);
 
   return <div className={styles.workspace}>
-    <header className={styles.heading}><h1>Image converter</h1><span>Local processing</span></header>
+    <header className="workspace-masthead"><div><h1>Image converter</h1><p>Resize, trace and export images. Nothing leaves this device.</p></div></header>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {pending && <p role="status">Opening {pending.name}…</p>}
     {!source ? !pending && <ImageIntake onFile={open} /> :

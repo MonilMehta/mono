@@ -1,14 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { cleared, CLOCK_ID, keepScrap, looksSecret, newId, PULLS_ID, replaced, SCRAP_MAX_CHARS, tidyScraps, type Scrap } from './desk';
+import { cleared, keepScrap, looksSecret, newId, PULLS_ID, replaced, SCRAP_MAX_CHARS, tidyScraps, type Scrap } from './desk';
 import type { ToolInput } from './paste-routing';
 import type { ToolId } from './tools-registry';
 
 // Kept apart from the task database, so tasks never depend on it.
 const DB_NAME = 'mono-desk';
 const STORE = 'scraps';
-const CLOCK: Scrap = { id: CLOCK_ID, tool: 'timestamp', text: '', createdAt: 0, usedAt: 0 };
 type State = { ready: boolean; scraps: Scrap[] };
 const EMPTY: State = { ready: false, scraps: [] };
 
@@ -58,17 +57,15 @@ function load() {
           if (at !== revision) continue;
           // Unsaved scraps belong to this tab alone, and stand in for an older saved copy.
           const own = state.scraps.filter(item => item.unsaved);
-          publish({ scraps: withClock([...latest.filter(item => !own.some(other => other.id === item.id)), ...own]) });
+          publish({ scraps: [...latest.filter(item => !own.some(other => other.id === item.id)), ...own] });
         }
       };
-    } catch { /* Without storage, the mat still works until reload. */ }
-    const scraps = withClock(tidyScraps(saved, Date.now()));
+    } catch { /* Without storage, the Desk still works until reload. */ }
+    const scraps = tidyScraps(saved, Date.now());
     publish({ ready: true, scraps });
     write(saved, scraps);
   })();
 }
-
-const withClock = (list: Scrap[]) => list.some(item => item.id === CLOCK_ID) ? list : [CLOCK, ...list];
 
 function write(before: readonly Scrap[], after: readonly Scrap[]) {
   const known = new Map(before.map(item => [item.id, item]));
@@ -100,9 +97,9 @@ function commit(update: (current: Scrap[]) => Scrap[]) {
   write(before, after);
 }
 
-export type Work = { id?: string; tool: ToolId; text?: string; name?: string; compare?: string } & Pick<Scrap, 'boardPosition' | 'boardLayer'>;
+export type Work = { id?: string; tool: ToolId; text?: string; name?: string; compare?: string };
 
-/** Leaves work on the mat. Returns its ID, or nothing when it is empty or too large to keep. */
+/** Leaves work on the Desk. Returns its ID, or nothing when it is empty or too large to keep. */
 export async function keepWork({ id = newId(), text = '', ...work }: Work) {
   if (!text.trim() || text.length + (work.compare?.length ?? 0) > SCRAP_MAX_CHARS) return;
   await load();
@@ -111,15 +108,15 @@ export async function keepWork({ id = newId(), text = '', ...work }: Work) {
   return id;
 }
 
-export function changeScrap(id: string, change: Partial<Pick<Scrap, 'boardPosition' | 'boardLayer' | 'autoWidth' | 'pinned'>>) {
+export function changeScrap(id: string, change: Partial<Pick<Scrap, 'pinned'>>) {
   commit(current => current.map(item => item.id === id ? { ...item, ...change } : item));
 }
 
 export function removeScraps(ids: readonly string[]) {
-  commit(current => current.filter(item => item.id === CLOCK_ID || !ids.includes(item.id)));
+  commit(current => current.filter(item => !ids.includes(item.id)));
 }
 
-/** Connecting GitHub leaves a card on the mat. After a reload it is the way back in. */
+/** Connecting GitHub leaves a card on the Desk. After a reload it is the way back in. */
 export async function showPulls() {
   await load();
   commit(current => current.some(item => item.id === PULLS_ID) ? current

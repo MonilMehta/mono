@@ -140,7 +140,7 @@ export default function TransferTool() {
   return (
     <div className="mx-auto w-full max-w-[1120px]">
       <header className="workspace-masthead"><div>
-        <h1 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">Transfer</h1>
+        <h1>Transfer</h1>
         <p className="mt-1 text-[16px] text-foreground/78">Send text or a file with a one-time code.</p>
       </div></header>
 

@@ -5,7 +5,7 @@
   height: 40px;
   padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--card);
   color: var(--foreground);
   font-size: 13px;
@@ -46,7 +46,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: 0;
   color: var(--muted-foreground);
 }
 .iconButton:disabled {
@@ -237,7 +237,7 @@
 }
 .prose :not(pre) > code {
   padding: 2px 5px;
-  border-radius: 6px;
+  border-radius: 0;
   background: var(--secondary);
   font-size: 0.85em;
   font-family: var(--font-geist-mono), monospace;
@@ -245,7 +245,7 @@
 .codeBlock {
   margin: 1.5em 0;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 0;
   overflow: hidden;
   background: color-mix(in srgb, var(--secondary) 40%, var(--card));
 }
@@ -289,7 +289,7 @@
 .prose img {
   max-width: 100%;
   height: auto;
-  border-radius: 12px;
+  border-radius: 0;
 }
 .prose ul:has(> li > input[type='checkbox']) {
   list-style: none;

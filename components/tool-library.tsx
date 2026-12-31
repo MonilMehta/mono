@@ -54,11 +54,11 @@ export default function ToolLibrary({ openTool, onSelect, pinned, togglePin }: P
         </label>
       </div>
       <div ref={grid} className={styles.catalog}>
-        {results.map(({ id, label, description, icon: Icon }) => {
+        {results.map(({ id, label, description, category: group, icon: Icon }) => {
           const isPinned = pinned.includes(id);
           const action = isPinned ? 'Unpin' : 'Pin';
           return (
-            <div key={id} data-flip={id} className={styles.toolItem}>
+            <div key={id} data-flip={id} data-group={group} className={styles.toolItem}>
               <Link href={`/?tool=${id}`} className={styles.toolLink} prefetch={false}
                 onNavigate={event => { event.preventDefault(); onSelect(id); }}>
                 <ToolArt id={id} />

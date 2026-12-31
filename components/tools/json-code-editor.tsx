@@ -12,9 +12,9 @@ import { json } from '@codemirror/lang-json';
 
 const jsonColors = HighlightStyle.define([
   { tag: tags.propertyName, color: 'var(--chart-1)' },
-  { tag: tags.string, color: 'light-dark(#406448, var(--chart-4))' },
-  { tag: tags.number, color: 'light-dark(#815927, var(--chart-2))' },
-  { tag: [tags.bool, tags.null], color: 'light-dark(#9d4634, var(--chart-3))' },
+  { tag: tags.string, color: 'var(--chart-4)' },
+  { tag: tags.number, color: 'var(--chart-3)' },
+  { tag: [tags.bool, tags.null], color: 'var(--chart-5)' },
 ]);
 
 type Props = {

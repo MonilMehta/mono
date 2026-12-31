@@ -14,7 +14,7 @@ const INITIAL_BODIES: Record<MockMethod, string> = {
   PATCH: '{\n  "updated": true\n}',
 };
 const STATUS_OPTIONS = [200, 201, 202, 204, 400, 404, 500];
-const METHOD_COLORS: Record<MockMethod, string> = { GET: 'text-foreground', POST: 'text-emerald-700 dark:text-emerald-400', PATCH: 'text-orange-600 dark:text-orange-400' };
+const METHOD_COLORS: Record<MockMethod, string> = { GET: 'text-foreground', POST: 'text-chart-4', PATCH: 'text-chart-2' };
 type TestResult = { status: number; body: string; elapsed: number } | { error: string };
 
 function prettyJson(value: string) { try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; } }
@@ -122,7 +122,7 @@ export default function MockApiTool() {
   return (
     <div className="mx-auto w-full max-w-[1280px]">
       <header className="workspace-masthead"><div>
-        <h1 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">Mock API</h1>
+        <h1>Mock API</h1>
         <p className="mt-1 text-[16px] text-foreground/78">
           Configure JSON responses for a shareable mock endpoint.
         </p>
@@ -241,8 +241,8 @@ export default function MockApiTool() {
             />
           </div>}
 
-          <div role="status" className={`flex items-center gap-2 pt-3 text-[12px] font-medium ${result.error ? 'text-destructive' : 'text-emerald-700 dark:text-emerald-400'}`}>
-            <span ref={dot} className={`h-2 w-2 rounded-full ${result.error ? 'bg-destructive' : 'bg-emerald-600'}`} />
+          <div role="status" className={`flex items-center gap-2 pt-3 text-[12px] font-medium ${result.error ? 'text-destructive' : 'text-chart-4'}`}>
+            <span ref={dot} className={`h-2 w-2 rounded-full ${result.error ? 'bg-destructive' : 'bg-chart-4'}`} />
             {result.error || (noContent ? 'No content' : 'Valid JSON')}
           </div>
         </div>
@@ -252,7 +252,7 @@ export default function MockApiTool() {
             <div className="mb-2 flex items-center justify-between text-[13px]">
               <span className="font-bold">Response preview</span>
               {'status' in testResult && (
-                <span className="font-mono text-[12px] text-emerald-700 dark:text-emerald-400">
+                <span className="font-mono text-[12px] text-chart-4">
                   {testResult.status} · {testResult.elapsed} ms
                 </span>
               )}

@@ -101,13 +101,13 @@ export function SidebarTools({ pendingPin, pinned, togglePin, activeTool, onSele
     return () => cancelAnimationFrame(frame);
   }, [activeTool, activeGroup]);
 
-  function toolRow({ id, label, icon: Icon }: ToolDef, shortcut = false) {
+  function toolRow({ id, label, category, icon: Icon }: ToolDef, shortcut = false) {
     const selected = activeTool === id;
     const isPinned = pinned.includes(id);
     const PinIcon = isPinned ? PinOff : Pin;
     const action = isPinned ? 'Unpin' : 'Pin';
     return (
-      <li key={id} data-shortcut={shortcut ? id : undefined}>
+      <li key={id} data-group={category} data-shortcut={shortcut ? id : undefined}>
         <button className="sidebar-tool-row" aria-label={label} aria-current={selected ? 'page' : undefined}
           onClick={() => onSelect(id)}>
           <span className="sidebar-tool-icon"><Icon size={16} strokeWidth={1.7} /></span>

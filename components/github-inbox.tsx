@@ -91,16 +91,14 @@ function InboxPrint() {
   return <div className={styles.print} aria-hidden="true">
     <svg viewBox="0 0 320 146" fill="none" strokeLinecap="round" strokeLinejoin="round">
       <g transform="rotate(-8 78 74)">
-        <rect x="43" y="40" width="78" height="80" rx="9" fill="#182e26" opacity=".26"/>
         <rect x="42" y="34" width="78" height="80" rx="9" fill="#d9d2e9"/>
         <g stroke="#514a67" strokeWidth="4">
           <circle cx="65" cy="56" r="5"/><circle cx="65" cy="92" r="5"/><circle cx="96" cy="92" r="5"/>
           <path d="M65 61v26m31 0V65q0-9-9-9h-5m5-5-5 5 5 5"/>
         </g>
       </g>
-      <path d="M133 72q25-22 54 0m-4-9 5 10-11 2" stroke="#edf1d9" strokeDasharray="3 5" strokeWidth="2"/>
+      <path d="M133 72q25-22 54 0m-4-9 5 10-11 2" stroke="#111113" strokeDasharray="3 5" strokeWidth="2"/>
       <g transform="rotate(7 236 72)">
-        <rect x="202" y="38" width="77" height="89" rx="5" fill="#102d22" opacity=".27"/>
         <rect x="199" y="31" width="77" height="89" rx="5" fill="#fbf6df"/>
         <path d="M214 57h44m-44 10h27m-27 10h36m-36 10h17" stroke="#9ba48b" strokeWidth="3.5"/>
         <path d="M240 101l6 5 14-15" stroke="#46765c" strokeWidth="3"/>
@@ -171,7 +169,7 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
   if (!login) return <form className={styles.body} onSubmit={e => { e.preventDefault(); if (!loading) void fetchItems(); }}>
     <InboxPrint />
     <div className={styles.intro}>
-      <h2>Bring your GitHub work to the board</h2>
+      <h2>Bring your GitHub work to your Desk</h2>
       <p>Choose which pull requests, reviews and issues to pin as tasks.</p>
     </div>
     <div className={styles.fields}>
@@ -216,7 +214,7 @@ export function GitHubInbox({ inbox, states, availableToday, pin }: Props) {
       <label><input type="checkbox" aria-label="Select all available" checked={!!eligible.length && picked.length === eligible.length} disabled={!eligible.length}
         onChange={e => select(e.target.checked ? eligible.map(i => i.id) : [])} />{picked.length ? `${picked.length} selected` : `${matches.length} results`}</label>
       <select value={priority} aria-label="Pin priority" onChange={e => setPriority(e.target.value as Priority)}>
-        <option value="p0">P0 · Today ({availableToday} free)</option><option value="p1">P1 · Normal</option><option value="p2">P2 · Low</option>
+        <option value="p0">P0 · Today ({availableToday} free)</option><option value="p1">P1 · Next</option><option value="p2">P2 · Later</option>
       </select>
       {picked.length > 0 && <button className={styles.primary} disabled={full} onClick={() => pinItems(picked)}>Pin selected</button>}
     </div>

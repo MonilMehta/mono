@@ -2,9 +2,20 @@
 import { useRef, type RefObject } from 'react';
 import { useFlip } from '@/components/motion';
 
-import { Highlight, themes, type Language } from 'prism-react-renderer';
+import { Highlight, type Language, type PrismTheme } from 'prism-react-renderer';
 import { HighlightedText } from '@/components/highlighted-text';
-import { useTheme } from '@/components/theme-provider';
+
+// The same colours as the JSON editor. They follow light and dark on their own.
+const theme: PrismTheme = {
+  plain: { color: 'var(--foreground)' },
+  styles: [
+    { types: ['comment', 'prolog', 'cdata'], style: { color: 'var(--muted-foreground)' } },
+    { types: ['property', 'tag', 'attr-name', 'function', 'class-name', 'selector'], style: { color: 'var(--chart-1)' } },
+    { types: ['string', 'attr-value', 'char', 'inserted'], style: { color: 'var(--chart-4)' } },
+    { types: ['number', 'regex', 'variable', 'deleted'], style: { color: 'var(--chart-3)' } },
+    { types: ['keyword', 'boolean', 'constant', 'builtin', 'atrule'], style: { color: 'var(--chart-5)' } },
+  ],
+};
 
 interface CodeHighlightProps {
   paneRef?: RefObject<HTMLPreElement | null>;
@@ -27,13 +38,11 @@ export function CodeHighlight({
   wrapLongLines = false,
   className = '',
 }: CodeHighlightProps) {
-  const { isDark } = useTheme();
-
   const pane = useRef<HTMLPreElement>(null);
   useFlip(pane, moveWords);
 
   return (
-    <Highlight theme={isDark ? themes.vsDark : themes.vsLight} code={code} language={language}>
+    <Highlight theme={theme} code={code} language={language}>
       {({ className: prismClassName, style, tokens, getLineProps, getTokenProps }) => {
         const moves = moveWords && code.length <= 8000 && tokens.flat().length <= 150 &&
           (code.match(/[\w$]+|[^\w$\s]+/g)?.length ?? 0) <= 150;

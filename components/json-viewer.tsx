@@ -176,7 +176,7 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path: nodePath, depth, name 
             <HighlightedText text={name || '""'} query={searchQuery} />:
           </span>
         )}
-        <span className="text-rose-500 dark:text-rose-400 ml-1">
+        <span className="text-chart-3 ml-1">
           <HighlightedText text={value.toString()} query={searchQuery} />
         </span>
         <PathActions copyValue={value} />
@@ -192,7 +192,7 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path: nodePath, depth, name 
             <HighlightedText text={name || '""'} query={searchQuery} />:
           </span>
         )}
-        <span className="text-amber-600 dark:text-amber-400 ml-1">
+        <span className="text-chart-2 ml-1">
           <HighlightedText text={String(value)} query={searchQuery} />
         </span>
         <PathActions copyValue={value} />
@@ -211,7 +211,7 @@ const JsonNode: React.FC<JsonNodeProps> = ({ value, path: nodePath, depth, name 
             <HighlightedText text={name || '""'} query={searchQuery} />:
           </span>
         )}
-        <span className="text-emerald-600 dark:text-emerald-400 ml-1">
+        <span className="text-chart-4 ml-1">
           &quot;<HighlightedText text={displayValue} query={searchQuery} />&quot;
         </span>
         {isLong && !shouldAutoExpand && (

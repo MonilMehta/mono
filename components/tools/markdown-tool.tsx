@@ -294,7 +294,7 @@ export default function MarkdownTool({ initial }: ToolProps) {
     <div className="w-full space-y-5">
       <div className="workspace-masthead">
         <div>
-          <h1 className="text-[30px] font-bold leading-tight tracking-[-0.045em]">Markdown</h1>
+          <h1>Markdown</h1>
           <p className="mt-1 text-sm text-muted-foreground">Write Markdown and preview the rendered document.</p>
         </div>
         <div className="flex items-center gap-2">

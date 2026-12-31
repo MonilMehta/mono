@@ -140,7 +140,7 @@ export default function SvgTool({ initial }: ToolProps) {
                       transition={{ repeat: Infinity, duration: 2, ease: "easeInOut" }}
                       className="flex flex-col items-center gap-4 text-primary"
                     >
-                      <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center">
+                      <div className="w-20 h-20 bg-primary/10 flex items-center justify-center">
                         <Upload size={36} />
                       </div>
                       <div className="text-center">

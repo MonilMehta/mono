@@ -225,7 +225,7 @@
   gap: 18px;
   padding: 7px 8px 7px 16px;
   border: 1px solid var(--paper-border);
-  border-radius: 18px;
+  border-radius: 0;
   background: rgba(247, 247, 242, 0.42);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
   transform: translateX(-50%);
@@ -270,7 +270,7 @@
   height: 48px;
   padding: 4px 7px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 0;
   color: rgba(15, 22, 24, 0.5);
   background: transparent;
   font-family: var(--font-geist-mono), monospace;
@@ -299,7 +299,7 @@
   width: 24px;
   height: 24px;
   border: 1px solid rgba(15, 22, 24, 0.09);
-  border-radius: 50%;
+  border-radius: 0;
 }
 
 .sceneActive .sceneIcon {
@@ -330,7 +330,7 @@
   gap: 9px;
   min-height: 38px;
   padding: 0 13px;
-  border-radius: 999px;
+  border-radius: 0;
   color: var(--paper-muted);
   font-family: var(--font-geist-mono), monospace;
   font-size: 11px;
@@ -352,7 +352,7 @@
   justify-self: center;
   gap: 3px;
   padding: 3px;
-  border-radius: 999px;
+  border-radius: 0;
 }
 
 .viewTabs button {
@@ -362,7 +362,7 @@
   height: 30px;
   padding: 0 11px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   color: var(--paper-muted);
   background: transparent;
   font-family: var(--font-geist-mono), monospace;
@@ -389,7 +389,7 @@
   justify-self: end;
   width: 38px;
   height: 38px;
-  border-radius: 50%;
+  border-radius: 0;
   color: var(--paper-muted);
   cursor: pointer;
   transition: color 160ms ease, background 160ms ease, transform 160ms ease;
@@ -439,7 +439,7 @@
   aspect-ratio: 1.08;
   overflow: hidden;
   border: 1px solid var(--paper-border);
-  border-radius: clamp(18px, 3vw, 38px);
+  border-radius: 0;
   background: var(--surface);
   box-shadow: 0 14px 40px #10201814;
   transform-style: preserve-3d;
@@ -459,7 +459,7 @@
 
 .splitFlapCompact {
   aspect-ratio: 1.18;
-  border-radius: clamp(14px, 2vw, 25px);
+  border-radius: 0;
 }
 
 .splitFlapValue {
@@ -501,7 +501,7 @@
   top: calc(50% - 5px);
   width: 5px;
   height: 11px;
-  border-radius: 0 2px 2px 0;
+  border-radius: 0;
   background: var(--paper-border);
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.08);
 }
@@ -531,7 +531,7 @@
   width: min(760px, 100%);
   padding: 17px;
   border: 1px solid var(--paper-border);
-  border-radius: 25px;
+  border-radius: 0;
   color: var(--paper);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   box-shadow: 0 14px 40px #10201814;
@@ -551,7 +551,7 @@
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--paper-border);
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--paper-faint);
 }
 
@@ -559,7 +559,7 @@
   min-height: 31px;
   padding: 0 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   color: var(--paper-muted);
   background: transparent;
   font-family: var(--font-geist-mono), monospace;
@@ -595,7 +595,7 @@
   content: '';
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: 0;
   background: var(--accent);
 }
 
@@ -635,14 +635,14 @@
   width: 100%;
   height: 2px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--paper-faint);
 }
 
 .timerProgress span {
   display: block;
   height: 100%;
-  border-radius: inherit;
+  border-radius: 0;
   background: var(--accent);
   transition: width 250ms linear;
 }
@@ -677,7 +677,7 @@
   place-items: center;
   width: 42px;
   height: 42px;
-  border-radius: 50%;
+  border-radius: 0;
   background: var(--paper-faint);
 }
 
@@ -689,7 +689,7 @@
   min-width: 142px;
   height: 42px;
   padding: 0 18px;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--paper-faint);
   font-family: var(--font-geist-mono), monospace;
   font-size: 11px;
@@ -734,7 +734,7 @@
   width: 18px;
   height: 18px;
   border: 1px solid var(--paper-border);
-  border-radius: 50%;
+  border-radius: 0;
 }
 
 .sessionRow > div > span.sessionDone {
@@ -769,7 +769,7 @@
   place-items: center;
   padding: 0 5px;
   border: 1px solid var(--paper-border);
-  border-radius: 5px;
+  border-radius: 0;
   background: var(--paper-faint);
   font: inherit;
 }
@@ -868,7 +868,7 @@
   }
 
   .splitFlap {
-    border-radius: 14px;
+    border-radius: 0;
   }
 
   .splitFlapValue {
@@ -885,7 +885,7 @@
 
   .timerPanel {
     padding: 12px;
-    border-radius: 18px;
+    border-radius: 0;
   }
 
   .timerHeader {

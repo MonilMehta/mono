@@ -203,7 +203,7 @@ export default function CurlTool({ initial }: ToolProps) {
     <div className="w-full">
       <header className="workspace-masthead">
         <div>
-          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.035em] text-foreground">cURL</h1>
+          <h1>cURL</h1>
           <p className="mt-1 text-[16px] text-foreground/78">Convert commands or run API requests directly in your browser.</p>
         </div>
         <ChoiceGroup aria-label="cURL mode" className="flex gap-1 rounded-[4px] border border-border bg-card p-1">
@@ -314,7 +314,7 @@ function RequestSummary({ parsed, omittedHeaders }: { parsed: ParsedCurl; omitte
         <span className="min-w-0 truncate font-mono text-foreground" title={parsed.url}>{parsed.url}</span>
       </div>
       <p className="text-muted-foreground">{Object.keys(parsed.headers).length} headers · {parsed.body === null ? 'No body' : `${new Blob([parsed.body]).size} B body`}</p>
-      {omittedHeaders.length > 0 && <p className="text-amber-700 dark:text-amber-400">Browser omits: {omittedHeaders.join(', ')}</p>}
+      {omittedHeaders.length > 0 && <p className="text-chart-2">Browser omits: {omittedHeaders.join(', ')}</p>}
     </div>
   );
 }

@@ -1,26 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { GitCompare, GitPullRequest } from 'lucide-react';
-import { ago, CLOCK_ID, scrapHeight, type Scrap } from '@/lib/desk';
+import { useMemo, type ReactNode } from 'react';
+import type { Scrap } from '@/lib/desk';
 import { compareJson } from '@/lib/json-compare';
 import { getTool } from '@/lib/tools-registry';
 import { still } from './motion';
 
 export function scrapTitle(scrap: Scrap) {
-  if (scrap.id === CLOCK_ID) return 'Unix time';
   if (scrap.tool === 'github') return 'Pull requests';
   if (scrap.compare !== undefined) return 'Diff';
   return scrap.name && !/^(untitled|pasted\.md$)/.test(scrap.name) ? scrap.name : getTool(scrap.tool)?.label ?? 'Text';
-}
-
-/** Enough of the work to tell two cards of one kind apart, in a single line. */
-export function scrapLine(scrap: Scrap) {
-  const title = scrapTitle(scrap);
-  if (scrap.compare !== undefined || scrap.unsaved || scrap.tool === 'svg' || title === scrap.name) return title;
-  const sample = scrap.text.slice(0, 400);
-  // Minified and formatted JSON read the same here.
-  return (scrap.tool === 'json' ? sample.replace(/"\s*:\s*/g, '": ').replace(/,\s*(?=["{[])/g, ', ') : sample).trim().replace(/^https?:\/\//, '').replace(/["{}[\]#*`]+/g, ' ').replace(/\s+/g, ' ').replace(/ (?=[:,])/g, '').trim().slice(0, 80) || title;
 }
 
 function colored(json: string) {
@@ -49,15 +38,6 @@ function when(text: string) {
   return number ? { big: date.toISOString().slice(11, 19), small: date.toISOString() } : { big: String(Math.floor(date.getTime() / 1000)), small: value };
 }
 
-function Clock() {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return <><div className="scrap-big">{Math.floor(now / 1000)}</div><p className="scrap-small">{new Date(now).toISOString().slice(0, 19)}Z</p></>;
-}
-
 function Changes({ before, after }: { before: string; after: string }) {
   const changes = useMemo(() => { try { return compareJson(before, after).changes; } catch { return null; } }, [before, after]);
   if (!changes) return <div className="scrap-text">Two versions to compare</div>;
@@ -71,31 +51,15 @@ function Changes({ before, after }: { before: string; after: string }) {
   </div>;
 }
 
-export function ScrapContent({ scrap: { id, tool, text, compare }, full }: { scrap: Scrap; full?: boolean }) {
-  const sample = text.slice(0, full ? 20_000 : 1500);
-  if (id === CLOCK_ID) return <Clock />;
+export function ScrapContent({ scrap: { tool, text, compare } }: { scrap: Scrap }) {
+  const sample = text.slice(0, 1500);
   if (compare !== undefined) return <Changes before={text} after={compare} />;
-  if (tool === 'json') return <pre className="scrap-code">{colored(pretty(text).slice(0, full ? 20_000 : 700))}</pre>;
+  if (tool === 'json') return <pre className="scrap-code">{colored(pretty(text).slice(0, 700))}</pre>;
   if (tool === 'color') return <div className="scrap-swatch" style={{ background: text.trim() }} />;
   if (tool === 'svg' && text.length < 200_000) return <img className="scrap-image" draggable={false} alt="" src={`data:image/svg+xml,${encodeURIComponent(text)}`} />;
   if (tool === 'timestamp') { const { big, small } = when(text); return <><div className="scrap-big">{big}</div><p className="scrap-small">{small}</p></>; }
   if (tool === 'markdown' || tool === 'text') return <div className="scrap-text">{sample}</div>;
   return <pre className="scrap-code is-wrapped">{sample}</pre>;
-}
-
-export function ScrapIcon({ scrap, size }: { scrap: Scrap; size: number }) {
-  const Icon = scrap.compare !== undefined ? GitCompare : scrap.tool === 'github' ? GitPullRequest : getTool(scrap.tool)?.icon;
-  return Icon && <Icon size={size} />;
-}
-
-export function ScrapPaper({ scrap, now, note, children }: { scrap: Scrap; now: number; note?: string; children?: ReactNode }) {
-  return <article className="task-paper scrap-paper" style={{ height: scrapHeight(scrap) }}>
-    <div className="scrap-heading">
-      <ScrapIcon scrap={scrap} size={14} /><span>{scrapTitle(scrap)}</span>
-      {scrap.id === CLOCK_ID ? <small role="status">{note}</small> : <small title={scrap.unsaved === 'secret' ? 'This looks like it holds a password or token, so Mono forgets it when you reload.' : scrap.unsaved ? 'This browser’s storage is full or switched off, so this is gone when you reload.' : undefined}>{note ?? (scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now))}</small>}
-    </div>
-    {children ?? <ScrapContent scrap={scrap} />}
-  </article>;
 }
 
 /** The scrap grows to fill the page, then the tool takes its place. */
@@ -109,7 +73,7 @@ export function growInto(card: Element | null | undefined, open: () => void) {
   document.body.append(sheet);
   const box = (rect: DOMRect) => ({ left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
   Object.assign(sheet.style, box(to));
-  sheet.animate([{ ...box(from), background: '#fdfcf6', borderRadius: '3px' }, { ...box(to) }], { duration: 230, easing: 'cubic-bezier(.3,0,.1,1)' });
+  sheet.animate([{ ...box(from), background: getComputedStyle(card).backgroundColor }, { ...box(to) }], { duration: 230, easing: 'cubic-bezier(.3,0,.1,1)' });
   // Timers, not animation events: a slow or hidden page must still open the tool.
   setTimeout(() => {
     open();

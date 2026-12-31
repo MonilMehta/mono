@@ -19,8 +19,8 @@ const LEVELS: (LogLevel | 'all')[] = ['all', 'error', 'warn', 'info', 'debug', '
 
 const levelColor: Record<LogLevel, string> = {
   error: 'text-destructive',
-  warn: 'text-amber-600 dark:text-amber-400',
-  info: 'text-sky-600 dark:text-sky-400',
+  warn: 'text-chart-2',
+  info: 'text-chart-1',
   debug: 'text-muted-foreground',
   other: 'text-foreground/80',
 };
@@ -87,9 +87,9 @@ function LogsPanel({ input, setInput }: PanelProps) {
             <div className="flex-1 overflow-auto p-4 space-y-2">
               {filtered.map((entry) => (
                 <div key={entry.line} data-flip={moves ? entry.line : undefined} className="rounded-xl border border-border/40 bg-secondary/20 px-4 py-3 font-mono text-xs space-y-1">
-                  <div className="flex flex-wrap items-center gap-2"><span className="text-muted-foreground/60">L{entry.line}</span>{entry.timestamp && <span className="text-violet-600 dark:text-violet-400">{entry.timestamp}</span>}<span className={`uppercase font-semibold ${levelColor[entry.level]}`}>{entry.level}</span></div>
+                  <div className="flex flex-wrap items-center gap-2"><span className="text-muted-foreground/60">L{entry.line}</span>{entry.timestamp && <span className="text-chart-5">{entry.timestamp}</span>}<span className={`uppercase font-semibold ${levelColor[entry.level]}`}>{entry.level}</span></div>
                   <div className={levelColor[entry.level]}>{entry.message}</div>
-                  {entry.json != null && <pre className="text-emerald-700 dark:text-emerald-400 whitespace-pre-wrap">{JSON.stringify(entry.json, null, 2)}</pre>}
+                  {entry.json != null && <pre className="text-chart-4 whitespace-pre-wrap">{JSON.stringify(entry.json, null, 2)}</pre>}
                   {entry.stack && <pre className="text-muted-foreground whitespace-pre-wrap opacity-80">{entry.stack}</pre>}
                 </div>
               ))}
@@ -145,7 +145,7 @@ function StackPanel({ input, setInput }: PanelProps) {
             <div className="flex-1 overflow-auto p-4 space-y-1.5">
               {frames.map((frame, index) => (
                 <div key={ids?.get(frame) ?? index} data-flip={ids?.get(frame)} className={`rounded-lg px-3 py-2 font-mono text-xs ${frame.isApp ? 'bg-primary/5 text-foreground' : frame.isNodeModules ? 'bg-secondary/40 text-muted-foreground' : 'bg-secondary/20 text-muted-foreground/70'}`}>
-                  {!compact && frame.functionName && <span className="text-amber-700 dark:text-amber-400">{frame.functionName} </span>}
+                  {!compact && frame.functionName && <span className="text-chart-2">{frame.functionName} </span>}
                   <span className={compact ? 'relative' : 'relative text-muted-foreground'}
                     data-prefix={ids && frame.functionName ? Math.min(32, frame.functionName.length + 1) : undefined}><FrameLocation frame={frame} /></span>
                   {!compact && frame.isNodeModules && <span className="ml-2 text-[10px] uppercase tracking-wide opacity-60">deps</span>}

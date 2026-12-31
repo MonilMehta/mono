@@ -124,7 +124,7 @@ export default function ColorTool({ initial }: ToolProps) {
             style={{ color: isLight ? '#000000' : '#ffffff' }}
           >
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] opacity-65">Selected color</p>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] opacity-90">Selected color</p>
               <p className="mt-1 font-mono text-2xl font-semibold tracking-tight">{hex.toUpperCase()}</p>
             </div>
             <div className="flex items-center gap-2">

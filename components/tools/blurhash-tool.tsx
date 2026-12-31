@@ -139,7 +139,7 @@ export default function BlurhashTool() {
                       animate={{ y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 2, ease: "easeInOut" }}
                       className="flex flex-col items-center gap-4 text-primary"
                     >
-                      <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center">
+                      <div className="w-20 h-20 bg-primary/10 flex items-center justify-center">
                         <Upload size={36} />
                       </div>
                       <div className="text-center">
@@ -178,7 +178,7 @@ export default function BlurhashTool() {
               </div>
 
               <button type="button" className="flex-1 flex flex-col items-center justify-center bg-background/35 p-5 text-center cursor-pointer hover:bg-background/50 transition-colors" onClick={() => fileInputRef.current?.click()}>
-                <span className="w-16 h-16 rounded-full bg-secondary/80 flex items-center justify-center mb-4 text-muted-foreground">
+                <span className="w-16 h-16 bg-secondary/80 flex items-center justify-center mb-4 text-muted-foreground">
                   <ImageIcon2 size={28} />
                 </span>
                 <span className="font-medium text-foreground mb-1">Click or drag and drop to upload</span>
