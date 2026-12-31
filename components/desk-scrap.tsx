@@ -71,11 +71,11 @@ function Changes({ before, after }: { before: string; after: string }) {
   </div>;
 }
 
-function Content({ scrap: { id, tool, text, compare } }: { scrap: Scrap }) {
-  const sample = text.slice(0, 1500);
+export function ScrapContent({ scrap: { id, tool, text, compare }, full }: { scrap: Scrap; full?: boolean }) {
+  const sample = text.slice(0, full ? 20_000 : 1500);
   if (id === CLOCK_ID) return <Clock />;
   if (compare !== undefined) return <Changes before={text} after={compare} />;
-  if (tool === 'json') return <pre className="scrap-code">{colored(pretty(text).slice(0, 700))}</pre>;
+  if (tool === 'json') return <pre className="scrap-code">{colored(pretty(text).slice(0, full ? 20_000 : 700))}</pre>;
   if (tool === 'color') return <div className="scrap-swatch" style={{ background: text.trim() }} />;
   if (tool === 'svg' && text.length < 200_000) return <img className="scrap-image" draggable={false} alt="" src={`data:image/svg+xml,${encodeURIComponent(text)}`} />;
   if (tool === 'timestamp') { const { big, small } = when(text); return <><div className="scrap-big">{big}</div><p className="scrap-small">{small}</p></>; }
@@ -94,7 +94,7 @@ export function ScrapPaper({ scrap, now, note, children }: { scrap: Scrap; now: 
       <ScrapIcon scrap={scrap} size={14} /><span>{scrapTitle(scrap)}</span>
       {scrap.id === CLOCK_ID ? <small role="status">{note}</small> : <small title={scrap.unsaved === 'secret' ? 'This looks like it holds a password or token, so Mono forgets it when you reload.' : scrap.unsaved ? 'This browser’s storage is full or switched off, so this is gone when you reload.' : undefined}>{note ?? (scrap.unsaved ? 'Not saved' : ago(scrap.usedAt, now))}</small>}
     </div>
-    {children ?? <Content scrap={scrap} />}
+    {children ?? <ScrapContent scrap={scrap} />}
   </article>;
 }
 

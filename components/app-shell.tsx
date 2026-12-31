@@ -18,6 +18,7 @@ import { TOOLS, TOOL_GROUPS, type ToolId } from '@/lib/tools-registry';
 import type { ToolInput, ToolProps } from '@/lib/paste-routing';
 import { useGitHubInbox } from './github-inbox';
 import { HomeDashboard } from '@/components/home-dashboard';
+import { LookSwitcher, useLook } from './desk-looks';
 
 const ToolLibrary = dynamic(() => import('@/components/tool-library'));
 
@@ -64,7 +65,8 @@ function AppShellInner() {
   const isInbox = requestedTool === 'github';
   const isHome = requestedTool === null || requestedTool === 'tasks' || isInbox;
   const activeTool = requestedTool === 'json-editor' ? 'json' : requestedTool === 'toolbox' || requestedTool === 'paste' ? 'library' : requestedTool === 'mocker' ? 'typegen' : requestedTool === 'jwt' || requestedTool === 'uuid' ? 'base64' : requestedTool === 'stack' ? 'log' : requestedTool || 'json';
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark, toggleTheme, changeTheme } = useTheme();
+  const look = useLook();
   const storedPins = usePinnedTools();
   const pendingPin = useRef<ToolId | null>(null);
   const pins = { ...storedPins, togglePin(id: ToolId) {
@@ -248,13 +250,14 @@ function AppShellInner() {
         <SidebarTools pendingPin={pendingPin} {...pins} activeTool={isHome ? null : current.id} onSelect={setTool} />
       </aside>
 
+      <LookSwitcher look={look} isDark={isDark} changeTheme={changeTheme} />
       {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/35 backdrop-blur-[2px] min-[720px]:hidden" onClick={() => setSidebarOpen(false)} />}
       <div inert={sidebarOpen} className={`flex-1 min-w-0 flex flex-col ${isHome ? 'min-h-0' : 'min-h-dvh'}`}>
         <button ref={menuButton} onClick={() => setSidebarOpen(true)} className="sidebar-mobile-toggle absolute left-3 top-3 z-20 flex size-10 items-center justify-center min-[720px]:hidden"
           aria-label="Open sidebar" aria-expanded={sidebarOpen}>
           <Menu size={20} />
         </button>
-        <main className={isHome ? 'home-main' : 'tool-workspace mx-auto flex-1 w-full max-w-[1500px] px-4 pb-6 sm:pb-8 lg:px-9'}>
+        <main data-group={isHome ? undefined : current.category} className={isHome ? 'home-main' : 'tool-workspace mx-auto flex-1 w-full max-w-[1500px] px-4 pb-6 sm:pb-8 lg:px-9'}>
           {!isHome && current.id !== 'library' && (
             <nav className="workspace-nav" aria-label="Tool navigation">
               <button onClick={() => setTool('library')}>Toolbox</button>

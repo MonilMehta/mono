@@ -15,6 +15,7 @@ import { changeScrap, keepWork, removeScraps, restoreScraps, useDesk } from '@/l
 import { growInto, ScrapIcon, scrapLine, ScrapPaper, scrapTitle } from './desk-scrap';
 import { Pulls, pullsNote } from './desk-pulls';
 import { MatShelf } from './mat-shelf';
+import { DeskLook, useLook } from './desk-looks';
 import { createPortal } from 'react-dom';
 import { changedRecords, mergeRecords } from '@/lib/artifact-sync';
 import { boardPlacement, boardPosition, nextBoardLayer, BOARD_CARD_WIDTH, type BoardPosition } from '@/lib/task-board';
@@ -294,7 +295,8 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   }, [copied]);
   const query = cardQuery.trim().toLowerCase();
   const leave = useLeavingRow();
-  const showList = view === 'list' || Boolean(query);
+  const look = useLook();
+  const showList = look !== 'mat' || view === 'list' || Boolean(query);
   const reducedMotion = useReducedMotion();
   const archiveRef = useRef<HTMLButtonElement>(null);
   const dragProxyRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -927,26 +929,11 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
     </GitHubPage>
   );
 
-  return (
-    <section className="task-workspace">
-      <header className="task-header">
-        <h1>Desk</h1>
-        {!showList && <button ref={newTaskRef} className="task-new" aria-expanded={composing} onClick={() => {
-          setComposerOpen(!composing);
-          if (!composing) requestAnimationFrame(() => document.getElementById('capture-draft')?.focus());
-        }}><Plus size={16} /><span>New task</span></button>}
-        <ChoiceGroup aria-label="Task view" className="task-views">
-          <button aria-label="Board" title="Board" aria-pressed={!showList} onClick={() => changeView('board')}><LayoutGrid size={15} /><span>Board</span></button>
-          <button aria-label="List" title="List" aria-pressed={showList} onClick={() => changeView('list')}><List size={17} /><span>List</span></button>
-        </ChoiceGroup>
-        <label className="task-search">
+  const search = <label className="task-search">
           <Search size={15} />
           <input type="search" aria-label="Search tasks" placeholder="Search tasks…" value={cardQuery} onChange={event => setCardQuery(event.target.value)} />
-        </label>
-      </header>
-      {storageUnavailable && <p role="status" className="mb-3 text-sm text-destructive">Changes are available in this tab only.</p>}
-
-      {composing && <div className="task-capture" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+        </label>;
+  const composer = <div className="task-capture" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
         onDrop={event => {
           if (!event.dataTransfer.files.length) return;
           event.preventDefault();
@@ -970,7 +957,47 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
           </button>
           <button onClick={(event) => addArtifact(event.detail !== 0)} disabled={!isReady || (!draft.trim() && !pendingImage)} className="task-pin-button" aria-label="Pin task" title="Pin task (Enter)"><ArrowUp size={19} /></button>
         </div>
-      </div>}
+      </div>;
+  /** Only for comparing the designs. */
+  async function addExamples() {
+    const texts: [string, Priority][] = [['Review the invoice PR', 'p0'], ['Fix flaky login test', 'p0'], ['Write release notes\nCover the new diff view', 'p1'], ['Reply to design about spacing', 'p1'], ['Clean up feature flags', 'p2'], ['Rotate the staging keys', 'p2']];
+    commitArtifacts(current => [...texts.map(([text, priority], i) => ({ id: crypto.randomUUID(), text, priority, kind: 'note' as const, createdAt: Date.now() - i, archived: false, completed: false })), ...current]);
+    await keepWork({ tool: 'url', text: 'https://example.com/orders?page=2&status=paid' });
+    await keepWork({ tool: 'markdown', text: '# Release notes\n\nThe diff now lists each change.\n\n- Faster paste\n- Undo in List' });
+    await keepWork({ tool: 'json', text: '{"order":"A-1042","status":"paid","total":129.5,"items":[{"sku":"MAT-01","qty":2}]}' });
+  }
+  const setRef = (id: string, element: HTMLElement | null) => { if (element) dragProxyRefs.current.set(id, element as HTMLButtonElement); else dragProxyRefs.current.delete(id); };
+
+  return (
+    <section className="task-workspace">
+      {!look ? null : look !== 'mat' ? isReady && deskReady && <div className="look-page" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+        onDrop={event => {
+          const [file, ...others] = Array.from(event.dataTransfer.files);
+          if (!file || event.defaultPrevented) return;
+          event.preventDefault();
+          if (file.type.startsWith('image/')) setAttachment(file);
+          else if (!others.length) void dropFile(file);
+        }}><DeskLook look={look} tasks={matches} recent={recent} now={now} query={query} composer={composer} search={search} undo={cleared.length > 0 && undoClear} copied={copied}
+        note={scrap => scrap.tool === 'github' ? pullsNote(inbox, now) : undefined} pulls={<Pulls connected={connected} groups={pulls} connect={() => navigate('github')} />}
+        counts={{ archive: archivedArtifacts.length, completed: completedArtifacts.length, trash: trash.length }} register={setRef}
+        complete={id => completeArtifacts([id])} cycle={cycleArtifactPriority} archive={id => archiveArtifacts([id])} remove={id => deleteArtifacts([id])} edit={setEditingId}
+        open={openScrap} clear={scrap => clearScraps([scrap])} pin={scrap => changeScrap(scrap.id, { pinned: !scrap.pinned })} drawer={setDrawerView}
+        copyTime={() => { void navigator.clipboard.writeText(String(Math.floor(Date.now() / 1000))).then(() => setCopied(true), () => {}); }} addExamples={addExamples} /></div> : <>
+      <header className="task-header">
+        <h1>Desk</h1>
+        {!showList && <button ref={newTaskRef} className="task-new" aria-expanded={composing} onClick={() => {
+          setComposerOpen(!composing);
+          if (!composing) requestAnimationFrame(() => document.getElementById('capture-draft')?.focus());
+        }}><Plus size={16} /><span>New task</span></button>}
+        <ChoiceGroup aria-label="Task view" className="task-views">
+          <button aria-label="Board" title="Board" aria-pressed={!showList} onClick={() => changeView('board')}><LayoutGrid size={15} /><span>Board</span></button>
+          <button aria-label="List" title="List" aria-pressed={showList} onClick={() => changeView('list')}><List size={17} /><span>List</span></button>
+        </ChoiceGroup>
+        {search}
+      </header>
+      {storageUnavailable && <p role="status" className="mb-3 text-sm text-destructive">Changes are available in this tab only.</p>}
+
+      {composing && composer}
 
       <div className={`task-board-frame ${showList ? 'is-list' : ''} ${composing ? '' : 'is-open'}`}
         onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
@@ -1204,6 +1231,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
           </motion.button>
         )}
       </div>
+      </>}
 
       {editing && <TaskEditor key={editing.id} task={editing} openTool={openTool} onDelete={() => deleteArtifacts([editing.id])} onSave={text => editArtifact(editing.id, text)} onClose={() => setEditingId(undefined)} />}
 
