@@ -164,7 +164,7 @@ export default function SvgTool({ initial }: ToolProps) {
                 }}
               />
 
-              <div className="flex items-center justify-between gap-4 border-b border-border/50 bg-card px-5 py-3.5">
+              <div className="flex items-center justify-between gap-4 px-6 pt-5 pb-1">
                 <div>
                   <h3 className="text-sm font-semibold tracking-tight text-foreground">SVG input</h3>
                   <p className="mt-1 text-sm text-muted-foreground">Paste SVG code or drop a .svg file to preview and convert it.</p>

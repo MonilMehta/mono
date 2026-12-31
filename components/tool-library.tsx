@@ -6,12 +6,15 @@ import { useFlip } from './motion';
 import { useRef, useState } from 'react';
 import { ChevronDown, Pin, Search } from 'lucide-react';
 import { TOOL_GROUPS, getTool, type ToolId } from '@/lib/tools-registry';
+import { DayBand } from './day-band';
 import { ToolArt } from './tool-art';
 import { PasteIntake } from './paste-intake';
 import type { ToolPins } from './use-pinned-tools';
 import type { ToolProps } from '@/lib/paste-routing';
 import styles from './tools/workbench.module.css';
 
+// Every group's colour, since every tool is here.
+const BAND = ['--data', '--design', '--build', '--utilities', '--foreground'];
 const featuredIds = ['image', 'checksum', 'clamp'];
 const collection = [
   ...featuredIds.map(id => getTool(id)!),
@@ -24,6 +27,7 @@ type Props = ToolPins & Required<Pick<ToolProps, 'openTool'>> & { onSelect: (id:
 export default function ToolLibrary({ openTool, onSelect, pinned, togglePin }: Props) {
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
+  const [today] = useState(Date.now);
   const grid = useRef<HTMLDivElement>(null);
   useFlip(grid, category);
   const words = query.trim().toLowerCase().split(/\s+/);
@@ -35,6 +39,7 @@ export default function ToolLibrary({ openTool, onSelect, pinned, togglePin }: P
 
   return (
     <div className={styles.workspace}>
+      <DayBand now={today} inks={BAND} sun={false} />
       <PasteIntake openTool={openTool} />
       <div className={styles.catalogControls}>
         <ChoiceGroup className={styles.filters} aria-label="Tool categories">

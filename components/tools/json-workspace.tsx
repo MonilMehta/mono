@@ -45,7 +45,7 @@ export function JsonHeader({ children, text, filename, onOpen }: Props) {
   }
 
   return <>
-    <header className={styles.header}>
+    <header className={styles.header} data-tool-header>
       <h1>JSON</h1>
       {children}
       <input hidden ref={fileRef} type="file" accept=".json,.txt,.log,application/json,text/plain" onChange={async event => {

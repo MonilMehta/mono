@@ -85,7 +85,7 @@ export default function RegexTool() {
 
   return (
     <div className="space-y-4">
-      <ToolCard className="p-4">
+      <ToolCard className="p-6" minHeight="min-h-0">
         <div className="flex flex-wrap gap-4 items-end">
           <div className="flex-1 min-w-[200px]">
             <label htmlFor="regex-pattern" className="text-xs text-muted-foreground">Pattern</label>
@@ -129,7 +129,7 @@ export default function RegexTool() {
       <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <ToolCard minHeight="min-h-[300px]">
           <div className="px-4 pt-4 text-xs font-medium text-muted-foreground">Test string</div>
-          <ToolTextarea
+          <ToolTextarea label="Test string"
             value={testStr}
             onChange={setTestStr}
             placeholder="String to test against..."

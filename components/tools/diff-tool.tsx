@@ -174,23 +174,23 @@ export default function DiffTool() {
   return (
     <div className="space-y-6">
       <SplitPanes className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <ToolCard minHeight="min-h-[400px] lg:min-h-[500px]">
+        <ToolCard fill>
           <div className="flex items-center justify-between gap-4 border-b border-border/50 bg-card px-6 py-5">
             <div>
               <h3 className="text-lg font-semibold tracking-[-0.02em] text-foreground">Before (A)</h3>
               <p className="mt-1 text-sm text-muted-foreground">Original JSON or text payload</p>
             </div>
           </div>
-          <ToolTextarea value={left} onChange={setLeft} placeholder="Paste original content here..." />
+          <ToolTextarea label="Before" value={left} onChange={setLeft} placeholder="Paste original content here..." />
         </ToolCard>
-        <ToolCard minHeight="min-h-[400px] lg:min-h-[500px]">
+        <ToolCard fill>
           <div className="flex items-center justify-between gap-4 border-b border-border/50 bg-card px-6 py-5">
             <div>
               <h3 className="text-lg font-semibold tracking-[-0.02em] text-foreground">After (B)</h3>
               <p className="mt-1 text-sm text-muted-foreground">Updated JSON or text payload</p>
             </div>
           </div>
-          <ToolTextarea value={right} onChange={setRight} placeholder="Paste updated content here..." />
+          <ToolTextarea label="After" value={right} onChange={setRight} placeholder="Paste updated content here..." />
         </ToolCard>
       </SplitPanes>
 

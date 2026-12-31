@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { play, still } from '@/components/motion';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Upload, X, Image as ImageIcon2, Download } from 'lucide-react';
+import { Upload, X, Download } from 'lucide-react';
 import { CopyButton } from '@/components/copy-button';
 import { hexToRgb, rgbToHex } from '@/lib/color-values';
 import { useLocalImage } from '@/lib/use-local-image';
@@ -67,7 +67,7 @@ export default function AppAssetTool() {
             className="flex flex-col h-full min-h-80 lg:min-h-[560px]"
           >
             <div
-              className={`surface-panel relative rounded-2xl overflow-hidden flex flex-col h-full flex-1 transition-colors duration-200 ${
+              className={`relative overflow-hidden flex flex-col h-full flex-1 ${
                 isDragging ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : ''
               }`}
               onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
@@ -108,26 +108,10 @@ export default function AppAssetTool() {
                 }}
               />
 
-              <div className="flex items-center justify-between gap-4 border-b border-border/50 bg-card px-5 py-3.5">
-                <div>
-                  <h3 className="text-sm font-semibold tracking-tight text-foreground">App Asset Generator</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">Upload a logo to generate Expo/React Native icons & splash screens</p>
-                </div>
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="hidden sm:inline-flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/35 hover:bg-secondary/80 active:scale-95"
-                >
-                  <Upload size={16} />
-                  Upload Logo
-                </button>
-              </div>
-
-              <button type="button" className="flex-1 flex flex-col items-center justify-center bg-background/35 p-5 text-center cursor-pointer hover:bg-background/50 transition-colors" onClick={() => fileInputRef.current?.click()}>
-                <span className="w-16 h-16 bg-secondary/80 flex items-center justify-center mb-4 text-muted-foreground">
-                  <ImageIcon2 size={28} />
-                </span>
-                <span className="font-medium text-foreground mb-1">Click or drag and drop your app logo</span>
-                <span className="text-sm text-muted-foreground">Preferably a high-resolution PNG with transparency</span>
+              <button type="button" className="drop-zone" onClick={() => fileInputRef.current?.click()}>
+                <Upload size={30} strokeWidth={1.75} />
+                <strong>Drop your logo.</strong>
+                <span>A large PNG with a transparent background works best. You get Expo and React Native icons and splash screens.</span>
               </button>
             </div>
           </motion.div>

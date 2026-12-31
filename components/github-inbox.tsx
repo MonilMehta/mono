@@ -1,5 +1,6 @@
 'use client';
 
+import { DayBand } from './day-band';
 import { useLeavingRow } from './row-motion';
 import { ChoiceGroup } from '@/components/choice-group';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -75,8 +76,12 @@ export function useGitHubInbox() {
   };
 }
 
+const BAND = ['--foreground', '--muted-foreground', '--input', '--border', '--foreground'];
+
 export function GitHubPage({ count, onTasks, children }: { count: number; onTasks: () => void; children: ReactNode }) {
+  const [today] = useState(Date.now);
   return <section className={styles.page}>
+    <DayBand now={today} inks={BAND} sun={false} />
     <div className={styles.content}>
       <header>
         <h1>GitHub inbox</h1>

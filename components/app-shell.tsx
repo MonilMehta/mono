@@ -18,6 +18,7 @@ import { TOOLS, TOOL_GROUPS, type ToolId } from '@/lib/tools-registry';
 import type { ToolInput, ToolProps } from '@/lib/paste-routing';
 import { useGitHubInbox } from './github-inbox';
 import { HomeDashboard } from '@/components/home-dashboard';
+import { ToolBand } from './tool-band';
 
 const ToolLibrary = dynamic(() => import('@/components/tool-library'));
 
@@ -254,7 +255,8 @@ function AppShellInner() {
           aria-label="Open sidebar" aria-expanded={sidebarOpen}>
           <Menu size={20} />
         </button>
-        <main data-group={isHome ? undefined : current.category} className={isHome ? 'home-main' : 'tool-workspace mx-auto flex-1 w-full max-w-[1500px] px-4 pb-6 sm:pb-8 lg:px-9'}>
+        <main data-group={isHome ? undefined : current.category} className={isHome ? 'home-main' : `tool-workspace flex-1 w-full ${current.id === 'library' ? 'is-library' : ''}`}>
+          {!isHome && current.id !== 'library' && <ToolBand tool={current} isDark={isDark} />}
           {!isHome && current.id !== 'library' && (
             <nav className="workspace-nav" aria-label="Tool navigation">
               <button onClick={() => setTool('library')}>Toolbox</button>

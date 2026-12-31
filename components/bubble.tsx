@@ -8,7 +8,7 @@ export const PaneTransitions = createContext(false);
 
 export function SplitPanes({ className, children }: { className: string; children: React.ReactNode }) {
   const ref = useBubble(true, useContext(PaneTransitions));
-  return <div ref={ref} className={className}>{children}</div>;
+  return <div ref={ref} data-panes className={className}>{children}</div>;
 }
 
 export function useBubble(split: boolean, enter?: boolean) {

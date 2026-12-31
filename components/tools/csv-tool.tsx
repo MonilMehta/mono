@@ -97,8 +97,8 @@ export default function CsvTool({ initial }: ToolProps) {
       </ChoiceGroup>
 
       <SplitPanes className="grid md:grid-cols-2 gap-4">
-        <ToolCard minHeight="min-h-80">
-          <ToolTextarea
+        <ToolCard fill>
+          <ToolTextarea label="Data to convert"
             value={input}
             onChange={setInput}
             placeholder={
@@ -122,7 +122,7 @@ export default function CsvTool({ initial }: ToolProps) {
           </ToolBar>
         </ToolCard>
 
-        <ToolCard minHeight="min-h-80">
+        <ToolCard fill>
           {result.error ? (
             <div role="alert" className="flex-1 p-5 text-sm text-destructive font-mono">{result.error}</div>
           ) : result.text ? (

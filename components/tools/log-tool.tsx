@@ -37,7 +37,7 @@ export default function LogTool({ initial }: ToolProps) {
 
   return (
     <div className="w-full space-y-4">
-      <ChoiceGroup aria-label="Log view" className="flex w-fit gap-1 rounded-xl border border-border/40 bg-secondary/50 p-1">
+      <ChoiceGroup aria-label="Log view" className="flex w-fit flex-wrap gap-1">
         <ToolChip active={tab === 'logs'} onClick={() => setTab('logs')}>Logs</ToolChip>
         <ToolChip active={tab === 'stack'} onClick={() => setTab('stack')}>Stack Trace</ToolChip>
       </ChoiceGroup>
@@ -60,8 +60,8 @@ function LogsPanel({ input, setInput }: PanelProps) {
 
   return (
     <div ref={panel} className="w-full space-y-4">
-      <ToolCard minHeight="min-h-48">
-        <ToolTextarea value={input} onChange={setInput} placeholder={`2024-01-15T10:22:01Z INFO Server started\n2024-01-15T10:22:05Z ERROR Failed to connect {"host":"db","code":"ECONNREFUSED"}\n    at connect (/app/db.js:42:11)\n2024-01-15T10:22:06Z WARN Retrying…`} />
+      <ToolCard minHeight="min-h-48" fill={!input}>
+        <ToolTextarea label="Logs" value={input} onChange={setInput} placeholder={`2024-01-15T10:22:01Z INFO Server started\n2024-01-15T10:22:05Z ERROR Failed to connect {"host":"db","code":"ECONNREFUSED"}\n    at connect (/app/db.js:42:11)\n2024-01-15T10:22:06Z WARN Retrying…`} />
         <ToolBar>
           <span className="text-xs text-muted-foreground">{entries.length ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : 'Paste messy logs'}</span>
           {input && <button onClick={() => { setInput(''); setFilter('all'); setShowGroups(false); }} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>}
@@ -128,8 +128,8 @@ function StackPanel({ input, setInput }: PanelProps) {
 
   return (
     <div ref={panel} className="w-full space-y-4">
-      <ToolCard minHeight="min-h-48">
-        <ToolTextarea value={input} onChange={setInput} placeholder={`TypeError: Cannot read properties of undefined (reading 'map')\n    at UserList (/app/src/components/UserList.tsx:42:18)\n    at renderWithHooks (/app/node_modules/react-dom/cjs/react-dom.development.js:15486:18)\n    at processChild (/app/node_modules/react-dom/cjs/react-dom.development.js:21000:14)`} />
+      <ToolCard minHeight="min-h-48" fill={!input}>
+        <ToolTextarea label="Stack trace" value={input} onChange={setInput} placeholder={`TypeError: Cannot read properties of undefined (reading 'map')\n    at UserList (/app/src/components/UserList.tsx:42:18)\n    at renderWithHooks (/app/node_modules/react-dom/cjs/react-dom.development.js:15486:18)\n    at processChild (/app/node_modules/react-dom/cjs/react-dom.development.js:21000:14)`} />
         <ToolBar><span className="text-xs text-muted-foreground">Paste a JS / RN / Next stack trace</span>{input && <button onClick={() => setInput('')} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>}</ToolBar>
       </ToolCard>
 

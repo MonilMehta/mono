@@ -398,13 +398,11 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
   }
 
   function restoreArtifacts(ids: string[]) {
-    commitArtifacts((current) => {
-      const restored = current.find((artifact) => ids.includes(artifact.id));
-      const prepared = restored && (restored.priority ?? 'p2') === 'p0'
-        ? makeRoomForFocus(current, restored.id)
-        : current;
-      return prepared.map((artifact) => ids.includes(artifact.id) ? { ...artifact, deleted: false, archived: false, completed: false, completedAt: undefined } : artifact);
-    });
+    commitArtifacts(current => ids.reduce((all, id) => {
+      const restored = all.find(artifact => artifact.id === id);
+      const prepared = restored?.priority === 'p0' ? makeRoomForFocus(all, id) : all;
+      return prepared.map(artifact => artifact.id === id ? { ...artifact, deleted: false, archived: false, completed: false, completedAt: undefined } : artifact);
+    }, current));
   }
 
   function pinGithubItems(items: Match[], priority: Priority) {
@@ -502,7 +500,7 @@ export function HomeDashboard({ openTool, inbox, isInbox, navigate }: DashboardP
         note={scrap => scrap.id === PULLS_ID ? pullsNote(inbox, now) : undefined} pulls={<Pulls connected={connected} groups={pulls} connect={() => navigate('github')} />}
         counts={{ archive: archivedArtifacts.length, completed: completedArtifacts.length, trash: trash.length }}
         register={(id, element) => { if (element) rows.current.set(id, element); else rows.current.delete(id); }}
-        complete={id => completeArtifacts([id])} cycle={cycleArtifactPriority} archive={id => archiveArtifacts([id])} remove={id => deleteArtifacts([id])} edit={setEditingId}
+        complete={id => completeArtifacts([id])} cycle={cycleArtifactPriority} archive={id => archiveArtifacts([id])} remove={id => deleteArtifacts([id])} restore={restoreArtifacts} edit={setEditingId}
         open={openScrap} clear={scrap => clearScraps([scrap])} pin={scrap => changeScrap(scrap.id, { pinned: !scrap.pinned })} drawer={setDrawerView} />}
 
       {editing && <TaskEditor key={editing.id} task={editing} openTool={openTool} onDelete={() => deleteArtifacts([editing.id])} onSave={text => editArtifact(editing.id, text)} onClose={() => setEditingId(undefined)} />}

@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { play, still, visible } from '@/components/motion';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Upload, X, Image as ImageIcon2 } from 'lucide-react';
+import { Upload, X } from 'lucide-react';
 import { decode, encode } from 'blurhash';
 import { rgbaToThumbHash } from 'thumbhash';
 import { CopyButton } from '@/components/copy-button';
@@ -122,7 +122,7 @@ export default function BlurhashTool() {
             className="flex flex-col h-full min-h-80 lg:min-h-[560px]"
           >
             <div
-              className={`surface-panel relative rounded-2xl overflow-hidden flex flex-col h-full flex-1 transition-colors duration-200 ${
+              className={`relative overflow-hidden flex flex-col h-full flex-1 ${
                 isDragging ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : ''
               }`}
               onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
@@ -163,25 +163,10 @@ export default function BlurhashTool() {
                 }}
               />
 
-              <div className="flex items-center justify-between gap-4 border-b border-border/50 bg-card px-5 py-3.5">
-                <div>
-                  <h3 className="text-sm font-semibold tracking-tight text-foreground">Image to Hash</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">Drop an image to generate BlurHash and ThumbHash</p>
-                </div>
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  className="hidden sm:inline-flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-2 text-sm font-semibold text-foreground transition-colors hover:border-primary/35 hover:bg-secondary/80 active:scale-95"
-                >
-                  <Upload size={16} />
-                  Upload Image
-                </button>
-              </div>
-
-              <button type="button" className="flex-1 flex flex-col items-center justify-center bg-background/35 p-5 text-center cursor-pointer hover:bg-background/50 transition-colors" onClick={() => fileInputRef.current?.click()}>
-                <span className="w-16 h-16 bg-secondary/80 flex items-center justify-center mb-4 text-muted-foreground">
-                  <ImageIcon2 size={28} />
-                </span>
-                <span className="font-medium text-foreground mb-1">Click or drag and drop to upload</span>
+              <button type="button" className="drop-zone" onClick={() => fileInputRef.current?.click()}>
+                <Upload size={30} strokeWidth={1.75} />
+                <strong>Drop an image.</strong>
+                <span>You get its BlurHash and ThumbHash, worked out on this device.</span>
               </button>
             </div>
           </motion.div>

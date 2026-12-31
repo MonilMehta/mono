@@ -206,7 +206,7 @@ export default function CurlTool({ initial }: ToolProps) {
           <h1>cURL</h1>
           <p className="mt-1 text-[16px] text-foreground/78">Convert commands or run API requests directly in your browser.</p>
         </div>
-        <ChoiceGroup aria-label="cURL mode" className="flex gap-1 rounded-[4px] border border-border bg-card p-1">
+        <ChoiceGroup aria-label="cURL mode" className="flex w-fit flex-wrap gap-1">
           <ToolChip active={mode === 'convert'} onClick={() => setMode('convert')} className="flex items-center gap-2">
             <Code2 size={14} /> Convert
           </ToolChip>
@@ -221,12 +221,12 @@ export default function CurlTool({ initial }: ToolProps) {
         <Converter input={input} onInput={updateInput} target={target} onTarget={setTarget} text={conversion.text} error={conversion.error} />
       ) : (
         <SplitPanes className="grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-          <ToolCard minHeight="min-h-[560px]">
+          <ToolCard fill>
             <div className="border-b border-border px-5 py-4">
               <h3 className="text-[15px] font-bold">Request</h3>
               <p className="mt-0.5 text-[12px] text-muted-foreground">Paste a cURL command, then send it as a browser request.</p>
             </div>
-            <ToolTextarea
+            <ToolTextarea label="cURL command"
               value={input}
               onChange={updateInput}
               placeholder={'curl \'https://api.example.com/users\' \\\n  -H \'Accept: application/json\''}
@@ -277,8 +277,8 @@ function Converter({ input, onInput, target, onTarget, text, error }: {
         {TARGETS.map((item) => <ToolChip key={item.id} active={target === item.id} onClick={() => onTarget(item.id)}>{item.label}</ToolChip>)}
       </ChoiceGroup>
       <SplitPanes className="grid gap-4 md:grid-cols-2">
-        <ToolCard minHeight="min-h-80">
-          <ToolTextarea
+        <ToolCard fill>
+          <ToolTextarea label="cURL command"
             value={input}
             onChange={onInput}
             placeholder={'curl \'https://api.example.com/users\' \\\n  -H \'Authorization: Bearer TOKEN\' \\\n  -H \'Content-Type: application/json\' \\\n  --data-raw \'{"name":"Ada"}\''}
@@ -288,7 +288,7 @@ function Converter({ input, onInput, target, onTarget, text, error }: {
             {input && <button onClick={() => onInput('')} className="text-xs text-muted-foreground hover:text-foreground">Clear</button>}
           </ToolBar>
         </ToolCard>
-        <ToolCard minHeight="min-h-80">
+        <ToolCard fill>
           <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
             <span className="text-[13px] font-bold">{TARGETS.find((item) => item.id === target)?.label}</span>
             {text && <CopyButton text={text} label="Copy" size={14} className="inline-flex items-center gap-2 rounded-[4px] border border-border px-3 py-2 text-[12px] font-semibold hover:bg-secondary" />}
@@ -329,7 +329,7 @@ function ResponseCard({ header, sending, error, response, view, onView }: {
 }) {
   const copyText = view === 'body' ? response?.body : response?.headers.map(([key, value]) => `${key}: ${value}`).join('\n');
   return (
-    <ToolCard minHeight="min-h-[560px]">
+    <ToolCard fill>
       <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
         <div>
           <h3 ref={header} className="text-[15px] font-bold">Response</h3>

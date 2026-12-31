@@ -6,12 +6,14 @@ interface ToolCardProps {
   children: React.ReactNode;
   className?: string;
   minHeight?: string;
+  /** An editor or its result: takes the height the window has left. */
+  fill?: boolean;
 }
 
-export function ToolCard({ children, className = '', minHeight = 'min-h-64' }: ToolCardProps) {
+export function ToolCard({ children, className = '', minHeight = 'min-h-64', fill }: ToolCardProps) {
   return (
     <div
-      className={`surface-panel overflow-hidden rounded-2xl flex flex-col ${minHeight} transition-colors duration-200 ${className}`}
+      className={`surface-panel overflow-hidden flex flex-col ${fill ? 'min-h-80 fills' : minHeight} ${className}`}
     >
       {children}
     </div>
@@ -24,15 +26,17 @@ interface ToolTextareaProps {
   placeholder?: string;
   className?: string;
   mono?: boolean;
+  label?: string;
 }
 
-export function ToolTextarea({ value, onChange, placeholder, className = '', mono = true }: ToolTextareaProps) {
+export function ToolTextarea({ value, onChange, placeholder, className = '', mono = true, label = 'Input' }: ToolTextareaProps) {
   return (
     <textarea
+      aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className={`flex-1 resize-none bg-transparent px-5 py-5 text-[14px] leading-7 placeholder-muted-foreground focus:outline-none selection:bg-primary/30 ${mono ? 'font-mono' : 'font-sans'} ${className}`}
+      className={`flex-1 resize-none bg-transparent px-6 py-5 text-[15px] leading-7 placeholder-muted-foreground focus:outline-none selection:bg-primary/30 ${mono ? 'font-mono' : 'font-sans'} ${className}`}
     />
   );
 }
@@ -43,7 +47,7 @@ interface ToolBarProps {
 
 export function ToolBar({ children }: ToolBarProps) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border bg-card px-5 py-3.5">
+    <div className="tool-bar flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
       {children}
     </div>
   );
@@ -87,10 +91,10 @@ export function ToolChip({ active, onClick, children, className = '' }: ToolChip
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-2xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+      className={`h-9 px-3.5 text-[13px] font-medium transition-colors ${
         active
-          ? 'border-primary bg-primary text-primary-foreground'
-          : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
+          ? 'bg-primary text-primary-foreground'
+          : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
       } ${className}`}
     >
       {children}
@@ -107,16 +111,10 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon: Icon, title, description, className = '' }: EmptyStateProps) {
   return (
-    <div className={`empty-canvas flex-1 flex flex-col items-center justify-center text-center px-8 py-12 ${className}`}>
-      {Icon && (
-        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-secondary text-primary">
-          <Icon size={20} strokeWidth={1.75} />
-        </div>
-      )}
-      <p className="text-sm font-semibold text-foreground/90 tracking-tight">{title}</p>
-      {description && (
-        <p className="mt-1.5 text-xs text-muted-foreground max-w-[240px] leading-5">{description}</p>
-      )}
+    <div className={`empty-canvas ${className}`}>
+      {Icon && <Icon size={26} strokeWidth={1.75} />}
+      <p>{title}</p>
+      {description && <span>{description}</span>}
     </div>
   );
 }

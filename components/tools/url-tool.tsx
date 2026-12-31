@@ -73,7 +73,7 @@ export default function UrlTool({ initial, openTool }: ToolProps) {
 
   return (
     <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <ToolCard minHeight="min-h-[400px]">
+      <ToolCard fill>
         <ChoiceGroup aria-label="URL mode" className="flex gap-1.5 px-4 pt-4 pb-0 flex-wrap">
           {(['decode', 'encode', 'parse'] as const).map((m) => (
             <ToolChip key={m} active={mode === m} onClick={() => { trigger(); setMode(m); }} className="capitalize">
@@ -81,7 +81,7 @@ export default function UrlTool({ initial, openTool }: ToolProps) {
             </ToolChip>
           ))}
         </ChoiceGroup>
-        <div className="contents" onInputCapture={capture}><ToolTextarea
+        <div className="contents" onInputCapture={capture}><ToolTextarea label="URL or text"
           value={input}
           onChange={setInput}
           placeholder={
@@ -98,7 +98,7 @@ export default function UrlTool({ initial, openTool }: ToolProps) {
         </ToolBar>
       </ToolCard>
 
-      <ToolCard minHeight="min-h-[400px]">
+      <ToolCard fill>
         <div className="px-5 pt-4 pb-0 flex justify-between items-center">
           <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             {mode === 'parse' ? 'Parsed URL' : 'Output'}

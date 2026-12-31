@@ -93,7 +93,7 @@ export default function TextTool({ initial }: ToolProps) {
         <button className="ml-auto text-primary" onClick={() => setOptions(defaults)}>Reset options</button>
       </div>
       <SplitPanes className="grid gap-5 md:grid-cols-2">
-        <ToolCard minHeight="min-h-[min(48dvh,480px)]">
+        <ToolCard fill>
           <div className="flex min-h-14 items-center justify-between border-b px-5 text-sm font-medium">
             <label htmlFor="source-text">Source</label>
             {input ? <button className="text-muted-foreground" onClick={() => setInput('')}>Clear</button> :
@@ -103,7 +103,7 @@ export default function TextTool({ initial }: ToolProps) {
             className="min-h-48 flex-1 resize-y p-5 font-mono text-sm leading-6" placeholder="Paste text or a list of names…" />
           <ToolBar><span className="text-xs text-muted-foreground">{stats(text)}</span></ToolBar>
         </ToolCard>
-        <ToolCard className="relative" minHeight="min-h-[min(48dvh,480px)]">
+        <ToolCard className="relative" fill>
           <div className="flex min-h-14 items-center justify-between border-b px-5 text-sm font-medium">
             <span>Result</span>
             {output && input === text && <CopyButton text={output} label="Copy" className="flex items-center gap-1.5" />}

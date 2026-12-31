@@ -66,7 +66,7 @@ export default function TypegenTool() {
   return (
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <ChoiceGroup aria-label="Output type" className="flex flex-wrap gap-1 bg-secondary/50 p-1 rounded-xl border border-border/40">
+        <ChoiceGroup aria-label="Output type" className="flex w-fit flex-wrap gap-1">
           {OUTPUTS.map((output) => (
             <ToolChip key={output.id} active={kind === output.id} onClick={() => setKind(output.id)}>
               {output.label}
@@ -99,8 +99,8 @@ export default function TypegenTool() {
       </div>
 
       <SplitPanes className="grid md:grid-cols-2 gap-4">
-        <ToolCard minHeight="min-h-80">
-          <ToolTextarea
+        <ToolCard fill>
+          <ToolTextarea label="JSON"
             value={input}
             onChange={setInput}
             placeholder={`{\n  "id": 1,\n  "email": "ada@example.com",\n  "roles": ["admin"]\n}`}
@@ -115,7 +115,7 @@ export default function TypegenTool() {
           </ToolBar>
         </ToolCard>
 
-        <ToolCard minHeight="min-h-80">
+        <ToolCard fill>
           {result.error ? (
             <div className="flex-1 p-5 text-sm text-destructive font-mono">{result.error}</div>
           ) : result.text ? (

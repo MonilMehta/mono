@@ -35,7 +35,7 @@ export default function Base64Tool({ initial }: ToolProps) {
 
   return (
     <div className="w-full space-y-4">
-      <ChoiceGroup aria-label="Encoding tool" className="flex w-fit flex-wrap gap-1 rounded-xl border border-border/40 bg-secondary/50 p-1">
+      <ChoiceGroup aria-label="Encoding tool" className="flex w-fit flex-wrap gap-1">
         {TABS.map((item) => (
           <ToolChip key={item.id} active={tab === item.id} onClick={() => setTab(item.id)}>
             {item.label}
@@ -73,7 +73,7 @@ function Base64Panel({ initial }: ToolProps) {
 
   return (
     <SplitPanes className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <ToolCard minHeight="min-h-[400px]">
+      <ToolCard fill>
         <ChoiceGroup aria-label="Base64 mode" className="flex gap-1.5 px-4 pt-4 pb-0">
           {(['decode', 'encode'] as const).map((item) => (
             <ToolChip key={item} active={mode === item} onClick={() => { trigger(); setMode(item); }} className="capitalize">
@@ -85,13 +85,13 @@ function Base64Panel({ initial }: ToolProps) {
             URL-safe
           </label>
         </ChoiceGroup>
-        <div className="contents" onInputCapture={capture}><ToolTextarea value={input} onChange={setInput} placeholder={mode === 'decode' ? 'Paste Base64 string...' : 'Text to encode...'} /></div>
+        <div className="contents" onInputCapture={capture}><ToolTextarea label="Text to convert" value={input} onChange={setInput} placeholder={mode === 'decode' ? 'Paste Base64 string...' : 'Text to encode...'} /></div>
         <ToolBar>
           <span className={`text-xs ${error ? 'text-destructive' : 'text-muted-foreground'}`}>{error || `${input.length} chars`}</span>
         </ToolBar>
       </ToolCard>
 
-      <ToolCard className="relative" minHeight="min-h-[400px]">
+      <ToolCard className="relative" fill>
         <div className="flex items-center justify-between px-5 pt-4 pb-0">
           <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Output</span>
           {output && <CopyButton text={output} size={14} />}
@@ -144,8 +144,8 @@ function JwtPanel({ initial }: ToolProps) {
 
   return (
     <div onInputCapture={capture} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <ToolCard minHeight="min-h-[500px]">
-        <ToolTextarea value={input} onChange={setInput} placeholder="Paste JWT token (eyJhbGciOiJIUzI1NiIs...)" />
+      <ToolCard fill>
+        <ToolTextarea label="JWT" value={input} onChange={setInput} placeholder="Paste JWT token (eyJhbGciOiJIUzI1NiIs...)" />
         <ToolBar>
           <span className="text-xs text-muted-foreground">
             {result && 'error' in result ? <span className="flex items-center gap-1 text-destructive"><AlertCircle size={14} /> {result.error}</span> : result ? <span className="text-accent">Decoded · 3 parts</span> : 'Paste a Bearer token from DevTools or API logs'}
